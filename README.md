@@ -4,7 +4,7 @@ Chrome-tillägg för **Projektportalen** (`new-app.projektportalen.se`) med tre 
 
 1. **Planering** – långtidsplanering av bemanning (nedan).
 2. **OrderPortal** – samma gränssnitt som [OrderPortal](https://github.com/oscarjio/orderportal): orderlista, orderdetalj med tid, material och fakturor, veckokalender, tidrapportering och material. Använder din inloggning i Chrome, ingen egen inloggning.
-3. **MCP-brygga** – låter Claude (Desktop/Code) **läsa** Projektportalen via den lokala MCP-servern i [`mcp-server/`](mcp-server/README.md). Claude kan inte skriva något.
+3. **Claude (MCP)** – låter Claude Desktop/Code **läsa** Projektportalen (fakturor, material, tid, kommentarer …). Claude kan inte skriva något. MCP-filen för Claude Desktop hämtas direkt från tilläggets MCP-sida, se [mcp-server/README.md](mcp-server/README.md).
 
 Klicka på tilläggsikonen och välj del med knapparna uppe till höger (eller länkarna längst ner i OrderPortals meny).
 
@@ -30,7 +30,7 @@ Visar alla stora projekt (budget ≥ 40 h, justerbart) med timmar kvar, slutdatu
 
 ## Installera
 
-1. Hämta senaste `PP-Planering-x.y.z.zip` under [Releases](https://github.com/oscarjio/pp-planering/releases/latest) (för Claude: även `PP-MCP-server-x.y.z.zip`, se [mcp-server/README.md](mcp-server/README.md)).
+1. Hämta senaste `PP-Planering-x.y.z.zip` under [Releases](https://github.com/oscarjio/pp-planering/releases/latest) (MCP-filen för Claude Desktop finns inuti tillägget – knappen **Hämta MCP för Claude** på MCP-sidan; den finns också som `PP-MCP-x.y.z.mcpb` på releasen).
 2. Packa upp zippen till en fast mapp, t.ex. `C:\dev\pp-planering-ext` (inte en OneDrive-mapp).
 3. Öppna `chrome://extensions`, slå på **Utvecklarläge** uppe till höger.
 4. Klicka **Läs in okomprimerat tillägg** och välj den uppackade mappen.
@@ -103,7 +103,8 @@ extension/
   background.js      öppnar sidorna + MCP-bryggan (WebSocket till lokal server)
   content.js         API-proxy i Projektportalen-fliken (läs- och skrivkanal)
   dashboard.*        planeringen
-  mcp.html/.js       MCP-inställningar
+  mcp.html/.js       Claude (MCP): hämta MCP-filen, skapa token, status
+  pp-mcp.mcpb        byggs av scripts/build-mcpb.sh (inte incheckad)
   orderportal/       OrderPortal-vyn (renderer/styles från orderportal, pp-client portad, api-shim.js ersätter Electron)
   lib/calc.js        beräkningar (ren logik)
   lib/data.js        datainhämtning
@@ -114,6 +115,6 @@ test/e2e_orderportal.py  end-to-end, OrderPortal-vyn, skrivspärrar och MCP via 
 mcp-server/              MCP-servern (Node), se mcp-server/README.md
 ```
 
-Release: publicera en release med tagg `vX.Y.Z` (eller pusha taggen). GitHub Actions kör testerna, sätter versionen och lägger två zippar på releasen: `PP-Planering-x.y.z.zip` (tillägget) och `PP-MCP-server-x.y.z.zip` (servern, färdig med `node_modules`).
+Release: publicera en release med tagg `vX.Y.Z` (eller pusha taggen). GitHub Actions kör testerna, sätter versionen och kör `scripts/build-mcpb.sh`, som bygger `PP-MCP-x.y.z.mcpb` (Claude Desktop-tillägg) och lägger en kopia i Chrome-tillägget. Releasen får tre filer: `PP-Planering-x.y.z.zip` (Chrome-tillägget, med MCP-filen inuti), `PP-MCP-x.y.z.mcpb` och `PP-MCP-server-x.y.z.zip` (för Claude Code/manuell körning). Lokalt: `scripts/build-mcpb.sh` för att få med MCP-filen när tillägget laddas från källkod.
 
 API-kartläggningen finns i `docs/projektportalen-api-v2.md`. Projektportalens API är inofficiellt och kan ändras utan förvarning.

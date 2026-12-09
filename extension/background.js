@@ -64,7 +64,7 @@ async function connect() {
   };
   sock.onclose = (ev) => {
     if (ws === sock) ws = null;
-    setState({ connected: false, lastError: ev.reason || (ev.code === 1006 ? 'MCP-servern körs inte' : `stängd (${ev.code})`) });
+    setState({ connected: false, lastError: ev.reason || (ev.code === 1006 ? 'starta Claude Desktop (MCP-tillägget körs inte)' : `stängd (${ev.code})`) });
   };
   sock.onerror = () => {};
 }

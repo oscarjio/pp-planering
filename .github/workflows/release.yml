@@ -35,30 +35,29 @@ jobs:
         run: |
           VER="${GITHUB_REF_NAME#v}"
           node -e "const f='extension/manifest.json';const m=require('./'+f);m.version='$VER';require('fs').writeFileSync(f,JSON.stringify(m,null,2)+'\n')"
-          node -e "const f='mcp-server/package.json';const m=require('./'+f);m.version='$VER';require('fs').writeFileSync(f,JSON.stringify(m,null,2)+'\n')"
+          node -e "for (const f of ['mcp-server/package.json','mcp-server/manifest.json']) { const m=require('./'+f); m.version='$VER'; require('fs').writeFileSync(f,JSON.stringify(m,null,2)+'\n'); }"
 
-      - name: Paketera zip
+      - name: Paketera
         run: |
           VER=$(node -p "require('./extension/manifest.json').version")
-          mkdir -p dist
+          # 1) MCP för Claude Desktop (.mcpb) + server-zip; .mcpb läggs även in i Chrome-tillägget
+          scripts/build-mcpb.sh "$VER"
+          # 2) Chrome-tillägget (innehåller pp-mcp.mcpb så att den kan hämtas från MCP-sidan)
+          test -f extension/pp-mcp.mcpb
           (cd extension && zip -r "../dist/PP-Planering-${VER}.zip" . -x '*.DS_Store')
-          # MCP-servern: färdig att köra (node_modules + kopia av allowlist.js)
-          rm -rf build/pp-mcp && mkdir -p build/pp-mcp
-          cp mcp-server/index.js mcp-server/bridge.js mcp-server/package.json mcp-server/package-lock.json mcp-server/README.md build/pp-mcp/
-          cp extension/allowlist.js build/pp-mcp/
-          (cd build/pp-mcp && npm ci --omit=dev --no-audit --no-fund)
-          (cd build && zip -qr "../dist/PP-MCP-server-${VER}.zip" pp-mcp)
           ls -l dist
 
       - uses: actions/upload-artifact@v4
         with:
           name: PP-Planering
-          path: dist/*.zip
+          path: dist/*
           if-no-files-found: error
 
       - name: Publicera release
         if: github.event_name == 'release' || startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/*.zip
+          files: |
+            dist/*.zip
+            dist/*.mcpb
           generate_release_notes: true

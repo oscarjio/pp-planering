@@ -18,31 +18,26 @@ Claude ──stdio──► index.js ──WebSocket 127.0.0.1:47821──► PP
 Dessutom filtreras känsliga fält (personnummer, tokens, bankuppgifter) bort innan något når Claude.
 WebSocket-servern lyssnar bara på 127.0.0.1, tar bara emot anslutningar från `chrome-extension://` och kräver en hemlig token.
 
-## Installation (Windows)
+## Installation
 
-1. **Servern**: hämta `PP-MCP-server-x.y.z.zip` från [Releases](https://github.com/oscarjio/pp-planering/releases/latest)
-   och packa upp till t.ex. `C:\dev\pp-mcp` (inte OneDrive). Zippen innehåller allt (även `node_modules`); det enda som krävs är Node 18+.
-   Kör en gång för att skapa token: `node C:\dev\pp-mcp\index.js` → token sparas i `%USERPROFILE%\.pp-mcp\token`. Avsluta med Ctrl+C.
+**Claude Desktop (rekommenderat, ingen Node behövs – Claude Desktop har det inbyggt):**
 
-2. **Tillägget** (PP Planering, samma release): klicka på ikonen → **MCP** uppe till höger. Bocka i *Aktivera MCP-bryggan*,
-   klistra in token och klicka *Spara och anslut*.
+1. Installera Chrome-tillägget PP Planering och öppna dess sida **Claude (MCP)** (knappen uppe till höger i Planering eller länken i OrderPortals meny).
+2. Klicka **Hämta MCP för Claude** → du får `PP-MCP.mcpb`.
+3. Klicka **Skapa token** och sedan **Kopiera**.
+4. Dubbelklicka `PP-MCP.mcpb` (eller dra in den i Claude Desktop, eller Inställningar → Tillägg → Avancerat → Installera tillägg), klicka **Installera** och klistra in token.
+5. Ha Projektportalen inloggad i en Chrome-flik. MCP-sidan visar **✓ Claude är ansluten**.
 
-3. **Claude Desktop** – `%APPDATA%\Claude\claude_desktop_config.json`:
-   ```json
-   {
-     "mcpServers": {
-       "projektportalen": { "command": "node", "args": ["C:\\dev\\pp-mcp\\index.js"] }
-     }
-   }
-   ```
-   Starta om Claude Desktop. **Claude Code**: `claude mcp add projektportalen -- node C:\dev\pp-mcp\index.js`
+**Claude Code / manuellt (Node 18+):** packa upp `PP-MCP-server-x.y.z.zip` från releasen, t.ex. till `C:\dev\pp-mcp`, och kör
 
-4. Var inloggad på `new-app.projektportalen.se` i Chrome. Om ingen flik är öppen öppnar tillägget en fäst flik i bakgrunden.
-   MCP-sidan i tillägget ska visa **Ansluten till MCP-servern**.
+```
+claude mcp add projektportalen -e PP_MCP_TOKEN=<token från MCP-sidan> -- node C:\dev\pp-mcp\index.js
+```
 
-Kör bara en instans åt gången (port 47821). Byt port med miljövariabeln `PP_MCP_PORT` och ange samma port i tillägget.
+Utan `PP_MCP_TOKEN` skapar servern en egen token i `%USERPROFILE%\.pp-mcp\token` som du då klistrar in på MCP-sidan i stället.
+Porten är 47821 (`PP_MCP_PORT` / Port-inställningen i Claude Desktop – samma värde som på MCP-sidan). Kör bara en instans åt gången.
 
-Från källkod: `cd mcp-server && npm ci && node index.js`.
+Bygga själv: `scripts/build-mcpb.sh` → `dist/PP-MCP-x.y.z.mcpb`, `dist/PP-MCP-server-x.y.z.zip` och en kopia i `extension/pp-mcp.mcpb`.
 
 ## Verktyg
 

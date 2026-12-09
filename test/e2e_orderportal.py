@@ -181,6 +181,21 @@ with sync_playwright() as pw:
     check("läskanalen släpper inte skrivanrop", not r.get("ok") and len(writes) == n, r.get("error", ""))
     check("sidan ser inte tilläggets proxy", pp.evaluate("typeof window.__ppPlanering === 'undefined'"))
 
+    print("3b) MCP-sidan (Hämta MCP + token)")
+    mp = ctx.new_page(); mp.on("pageerror", lambda e: errs.append("mcp:" + str(e)))
+    mp.goto(f"chrome-extension://{ext}/mcp.html"); mp.wait_for_timeout(800)
+    has_file = os.path.exists(os.path.join(EXT, "pp-mcp.mcpb"))
+    href = mp.get_attribute("#download", "href")
+    check("knappen Hämta MCP pekar på pp-mcp.mcpb" if has_file else "saknad .mcpb visas som hjälptext",
+          (href == "pp-mcp.mcpb" and not mp.is_visible("#dlMissing")) if has_file else mp.is_visible("#dlMissing"), str(href))
+    if has_file:
+        nbytes = mp.evaluate("fetch('pp-mcp.mcpb').then(r => r.arrayBuffer()).then(b => b.byteLength)")
+        check("MCP-filen kan hämtas från tillägget", nbytes > 100000, f"{nbytes} byte")
+    mp.click("#newToken"); mp.wait_for_timeout(300)
+    tok = mp.inner_text("#tokenView")
+    st = sw.evaluate("chrome.storage.local.get(['mcpToken','mcpEnabled'])")
+    check("Skapa token: 48 hex-tecken, sparad och bryggan påslagen", bool(re.fullmatch(r"[0-9a-f]{48}", tok)) and st.get("mcpToken") == tok and st.get("mcpEnabled") is True)
+
     print("4) MCP-servern via bryggan")
     node = subprocess.run(["node", "--version"], capture_output=True, text=True)
     if node.returncode != 0 or not os.path.isdir(os.path.join(ROOT, "mcp-server", "node_modules")):
