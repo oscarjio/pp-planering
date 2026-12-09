@@ -1,77 +1,75 @@
 // Content script på new-app.projektportalen.se.
-// Fungerar som en SKRIVSKYDDAD proxy mot new-api: anropen görs med användarens
-// egen inloggade session (cookies) och CSRF-token från sessionStorage.
+// Proxy mot new-api med användarens egen inloggade session (cookies + CSRF-token från sessionStorage).
 //
-// SÄKERHET: Endast endpoints i ALLOWLIST kan anropas. Inga PUT/DELETE/PATCH,
-// och POST bara till list-endpoints som enbart läser data. Ändra inte detta
-// utan att verifiera att en ny endpoint inte skriver något.
+// SÄKERHET (se allowlist.js):
+// - 'pp-api'       : endast LÄSANDE anrop i PPAllow.checkRead. Används av planeringen, OrderPortal-vyn och MCP-bryggan.
+// - 'pp-api-write' : endast tid (actual-times/multiple) och material (materials, materials/remove-multiple),
+//                    endast från tilläggets OrderPortal-sida och endast i den inloggade användarens namn.
 (() => {
-  // Undvik dubbla lyssnare, men ersätt en gammal instans vars tilläggskontext
-  // har dött (t.ex. efter att tillägget laddats om/uppdaterats).
   const prev = window.__ppPlanering;
   if (prev && prev.alive()) return;
   window.__ppPlanering = { alive: () => { try { return !!chrome.runtime.id; } catch { return false; } } };
 
-  const API = 'https://new-api.projektportalen.se/api';
-
-  const ALLOWLIST = [
-    { method: 'GET', re: /^\/projects\/risk-scores$/ },
-    { method: 'GET', re: /^\/projects\/\d+$/ },
-    { method: 'GET', re: /^\/time-manage$/ },
-    { method: 'GET', re: /^\/employees\/schedules$/ },
-    { method: 'POST', re: /^\/projects\/list$/ },                 // läser projektlista (ag-grid)
-    { method: 'POST', re: /^\/projects\/reported-user-times$/ },  // läser tidrader (ag-grid)
-  ];
-
-  function allowed(method, path) {
-    return ALLOWLIST.some((a) => a.method === method && a.re.test(path));
-  }
+  const API = 'https://new-api.projektportalen.se/api/';
+  const Allow = globalThis.PPAllow;
 
   function session() {
-    try {
-      const s = JSON.parse(sessionStorage.getItem('pp_session_rotation') || 'null');
-      return s || null;
-    } catch {
-      return null;
-    }
+    try { return JSON.parse(sessionStorage.getItem('pp_session_rotation') || 'null'); } catch { return null; }
   }
 
-  async function call({ method = 'GET', path, query, body }) {
+  async function call({ method = 'GET', path, query, body }, { write = false } = {}) {
     method = String(method).toUpperCase();
-    if (!allowed(method, path)) {
-      throw new Error(`Blockerat av skrivskyddet: ${method} ${path}`);
+    if (!Allow) throw new Error('allowlist saknas – ladda om tillägget');
+    const deny = write ? Allow.checkWrite(method, path) : Allow.checkRead(method, path);
+    if (deny) throw new Error(`Blockerat av skrivskyddet: ${deny}`);
+    const s = session();
+    const lu = (s && s.loginUser) || {};
+    if (write) {
+      const bad = Allow.checkWriteBody(path, body, lu.userId);
+      if (bad) throw new Error(`Skrivningen nekades: ${bad}`);
     }
-    const url = new URL(API + path);
-    if (query) for (const [k, v] of Object.entries(query)) url.searchParams.set(k, v);
-    const headers = { Accept: 'application/json', languageId: '1' };
+    const url = new URL(API + String(path).replace(/^\/+/, ''));
+    if (query) {
+      for (let [k, v] of Object.entries(query)) {
+        if (v === '$clientId') v = lu.clientId;   // platshållare från sessionen
+        if (v === '$userId') v = lu.userId;
+        if (v === undefined || v === null || v === '') continue;
+        url.searchParams.set(k, String(v));
+      }
+    }
+    const headers = { Accept: 'application/json', languageId: '1', 'client-timezone-offset': String(-new Date().getTimezoneOffset()) };
     if (method === 'POST') {
-      const s = session();
       if (!s || !s.csrfToken) throw new Error('Ingen inloggad session hittades i Projektportalen.');
       headers['Content-Type'] = 'application/json';
       headers['X-CSRF-Token'] = s.csrfToken;
     }
     const res = await fetch(url.toString(), {
-      method,
-      credentials: 'include',
-      headers,
+      method, credentials: 'include', headers,
       body: method === 'POST' ? JSON.stringify(body || {}) : undefined,
     });
     const text = await res.text();
     if (!res.ok) {
+      let detail = '';
+      try { const j = JSON.parse(text); detail = j.detail || j.title || j.Message || ''; } catch { detail = text.slice(0, 200); }
       const err = new Error(res.status === 401
         ? 'Inloggningen i Projektportalen har gått ut – ladda om Projektportalen-fliken och logga in igen.'
-        : res.status === 403 ? `Saknar behörighet (403) för ${path}` : `HTTP ${res.status} för ${path}`);
+        : res.status === 403 ? `Saknar behörighet (403) för ${path}${detail ? ': ' + detail : ''}` : `HTTP ${res.status} för ${path}${detail ? ': ' + detail : ''}`);
       err.status = res.status;
       throw err;
     }
-    let data = text ? JSON.parse(text) : null;
-    if (typeof data === 'string') {
-      try { data = JSON.parse(data); } catch { /* dubbelkodad JSON förekommer */ }
-    }
+    let data = text ? (() => { try { return JSON.parse(text); } catch { return text; } })() : null;
+    if (typeof data === 'string') { try { data = JSON.parse(data); } catch { /* dubbelkodad JSON förekommer */ } }
     return data;
   }
 
-  chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+  function fromOrderPortalPage(sender) {
+    try {
+      return sender && sender.id === chrome.runtime.id && !sender.tab /* tilläggssida, inte content script */ &&
+        typeof sender.url === 'string' && sender.url.startsWith(chrome.runtime.getURL('orderportal/'));
+    } catch { return false; }
+  }
+
+  chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (!msg || typeof msg !== 'object') return;
     if (msg.type === 'pp-ping') {
       const s = session();
@@ -79,9 +77,8 @@
         ok: true,
         loggedIn: !!(s && s.csrfToken),
         user: s && s.loginUser ? {
-          userId: s.loginUser.userId,
-          clientNumber: s.loginUser.clientNumber,
-          roleCode: s.loginUser.roleCode,
+          userId: s.loginUser.userId, clientId: s.loginUser.clientId,
+          clientNumber: s.loginUser.clientNumber, roleCode: s.loginUser.roleCode,
         } : null,
       });
       return;
@@ -91,7 +88,18 @@
         (data) => sendResponse({ ok: true, data }),
         (e) => sendResponse({ ok: false, error: e.message, status: e.status || null }),
       );
-      return true; // asynkront svar
+      return true;
+    }
+    if (msg.type === 'pp-api-write') {
+      if (!fromOrderPortalPage(sender)) {
+        sendResponse({ ok: false, error: 'Skrivning är bara tillåten från tilläggets OrderPortal-sida.' });
+        return;
+      }
+      call(msg.req, { write: true }).then(
+        (data) => sendResponse({ ok: true, data }),
+        (e) => sendResponse({ ok: false, error: e.message, status: e.status || null }),
+      );
+      return true;
     }
   });
 })();

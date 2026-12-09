@@ -141,3 +141,43 @@ Aggregerat per vecka/månad framåt: summa behövda personer mot tillgänglig ka
 3. Mappning `ProjectType` / `PriceType` → text.
 4. Hur `/projects/financials` (POST) ser ut – kan ersätta flera detaljanrop.
 5. `schedule-demand`: var kommer `DemandHours` ifrån (budget utspridd eller manuellt)?
+
+> Avsnitt 7–9 (MCP-endpoints för fakturor, material, kommentarer, sök och tidrapportering) finns sammanfattade i `extension/allowlist.js` och `mcp-server/README.md`.
+
+## 10. OrderPortal-vyn – verifierat mot nya API:et (2026-12-09)
+
+Alla anrop som OrderPortal-klienten gör kördes mot `new-api` med riktiga id:n. Resultat:
+
+| Anrop | Status | Kommentar |
+|---|---|---|
+| POST `service-order/list` | ✅ 200 | `{Rows}`. **`StatusName` finns inte längre** → `ProjectStatusCode` (OPEN/ASSIGNED/ACTIVE/COMPLETED). `StartDateString` finns nu. |
+| GET `projects/{id}`, `projects-header/{id}`, `service-orders/{id}/amounts` | ✅ 200 | |
+| POST `projects/reported-user-times`, `projects/reported-user-materials` | ✅ 200 | `{Rows}` |
+| GET `{id}/tasks-deviations/report-time`, `…/materials` | ✅ 200 | Har `ProjectTaskId`, `TaskType`, `Name` |
+| GET `customers-paging` | ❌ 405 | **Nu POST** med samma fält i body → `{TotalCount, ActiveCount, InActiveCount, CustomerViews}` |
+| GET `time-manage` | ✅ 200 | Dubbelkodad JSON. Tidrader har bara `TimeTypeId` (0 = vanlig arbetstid), inget `TimeTypeName`. Frånvarorader nycklas på `ActualTimeId`. `UserWeekTimeTotalList` = 7 dagssummor. |
+| GET `time-types/client` | ✅ 200 | `TimeTypeId, Name, AbsenceTypeId, IsClaimsType, IsShowInMobileApp, Percentage …` |
+| POST `project/project-invoices`, `project/project-supplier-invoices` | ✅ 200 | |
+| GET `search/articles/search`, `article-groups/articles`, `articles/{id}/salesprice/{priceListId}/0` | ✅ 200 | `UnitId, Price, PurchasePrice, Discount` oförändrade |
+
+### Skrivformat (läst ur nya appens egen kod)
+
+`POST actual-times/multiple` – samma endpoint för all tid:
+```
+{ ActualTimeRequests:[{ ActualTimeId(0=ny), ProjectId, ProjectTaskId, TimeTypeId, Billable, DeviationId, Quantity, InvoiceQuantity, Comment, InvoiceAble }],
+  AbsenceTimeRequests:[{ AbsenceId (= radens ActualTimeId, 0=ny), AbsenceTypeId, Quantity, Comment }],
+  ClaimsTimeRequests:[{ ProjectId, ClaimsTimeId(0=ny), TimeTypeId, Quantity, InvoiceQuantity, InvoiceAble, Comment }],
+  DeletedActualTimeIds:[ActualTimeId], DeletedAbsenceTimeIds:[ActualTimeId], DeletedClaimsTimeIds:[ClaimsTimeId],
+  UserId, Timestamp:"YYYY-MM-DD" }
+```
+`AbsenceTypeId` kommer från tidkodens `AbsenceTypeId` i `time-types/client`.
+
+Material (dialogen på en order):
+- Lägg till: `POST materials` `{ ProjectId, ProjectTaskId, TaskType, UserId, DeleteActualMaterialIds:[], ActualAndExpectedMaterialRequests:[{ Name, Total, MaterialUnitId, ArticleId, InvoiceAble, ArticleNumber, Comment, Discount, CreateDate, ReportQty, ReportInvoiceQty, BudgetQty, Price, CostPrice, GrossPrice, PurchasePrice, WholeSaleId }] }`
+- Ändra: `PUT materials/multiple` (samma body, med `ActualMaterialId` per rad) – används inte av tillägget
+- Ta bort: `POST materials/remove-multiple` `{ DeleteActualMaterialIds:[…] }` (alt. `DELETE materials/{id}`)
+
+### Buggar i gamla OrderPortal som rättats i tillägget
+- Rad-id skickades som `Number('a_123')` = `NaN` vid ändra/ta bort → nu tolkas id:t och originalraden slås upp.
+- Ändra tid skickade bara antal/kommentar → moment och tidkod nollställdes. Nu byggs raden från originalet.
+- Okänt ordernummer skickades vidare som projekt-id → nu krävs exakt träff.

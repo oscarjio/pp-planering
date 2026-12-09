@@ -1,0 +1,221 @@
+"""End-to-end-test av OrderPortal-vyn och MCP-bryggan i det riktiga tillägget, mot ett simulerat Projektportalen-API.
+Endast påhittad testdata. Kör: pip install playwright && playwright install chromium && python test/e2e_orderportal.py
+(MCP-delen kräver Node och `npm ci` i mcp-server/.)
+
+Kontrollerar:
+ - orderlista, kunder och veckokalender laddas med nya API:ets fältnamn
+ - tidrapport skapa/ändra/ta bort ger rätt body (moment och tidkod bevaras vid ändring)
+ - skrivning nekas från alla andra vägar (dashboard, service worker, annan användare, material, MCP)
+ - MCP-servern når data via bryggan men kan inte skriva
+"""
+import json, datetime as dt, re, tempfile, os, subprocess, sys, time
+from urllib.parse import urlparse
+from playwright.sync_api import sync_playwright
+
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+EXT = os.path.join(ROOT, "extension")
+today = dt.date.today()
+mon = today - dt.timedelta(days=today.weekday())
+def d(x): return x.isoformat() + "T00:00:00"
+
+ME = 1
+ORDERS = [
+    {"ProjectId": 201, "ProjectNumber": 5001, "ProjectName": "Byte av belysning", "CustomerName": "Exempel AB", "CustomerNumber": "K100",
+     "ProjectManager": "Test Testsson", "Price": 12000, "ProjectStatusCode": "ACTIVE", "StartDateString": mon.isoformat(), "IsFavorite": False},
+    {"ProjectId": 202, "ProjectNumber": 5002, "ProjectName": "Felsökning pump", "CustomerName": "Testkommunen", "CustomerNumber": "K200",
+     "ProjectManager": "Test Testsson", "Price": 0, "ProjectStatusCode": "OPEN", "StartDateString": mon.isoformat(), "IsFavorite": True},
+]
+CUSTOMERS = [{"CustomerId": 1, "CustomerNumber": "K100", "Name": "Exempel AB", "City": "Exempelstad", "IsCompany": True},
+             {"CustomerId": 2, "CustomerNumber": "K200", "Name": "Testkommunen", "City": "Teststad", "IsCompany": True}]
+def week():
+    return {"AllUsersReportTime": [
+        {"UserId": ME, "UserName": "Test Testsson", "WeekTotal": 8,
+         "UserActualTimeList": [{"ActualTimeId": 7001, "ProjectId": 201, "ProjectName": "5001 Byte av belysning", "ProjectTaskId": 9001,
+                                  "ProjectTaskName": "Elektriker", "TimeTypeId": 5, "Quantity": 8, "InvoiceQuantity": 8, "InvoiceAble": True,
+                                  "Comment": "Montering", "ReportDate": d(mon), "Timestamp": d(mon)}],
+         "UserAbsenceTimeList": [{"ActualTimeId": 8001, "TimeTypeId": 6, "Quantity": 8, "AbsenceTypeName": "Semester", "ReportDate": d(mon + dt.timedelta(days=1))}],
+         "UserClaimsTimeList": [{"ClaimsTimeId": 9501, "ProjectId": 201, "TimeTypeId": 7, "Quantity": 30, "InvoiceQuantity": 30, "InvoiceAble": True, "ClaimsTypeName": "Milersättning", "ReportDate": d(mon)}]},
+        {"UserId": 2, "UserName": "Annan Person", "UserActualTimeList": [], "UserAbsenceTimeList": [], "UserClaimsTimeList": []},
+    ]}
+
+log, writes, unexpected = [], [], []
+CORS = {"Access-Control-Allow-Origin": "https://new-app.projektportalen.se", "Access-Control-Allow-Credentials": "true",
+        "Access-Control-Allow-Headers": "content-type,x-csrf-token,languageid,accept,client-timezone-offset", "Access-Control-Allow-Methods": "GET,POST,PUT,DELETE,OPTIONS"}
+
+def api(route):
+    req = route.request; path = urlparse(req.url).path.replace("/api", "", 1)
+    if req.method == "OPTIONS": return route.fulfill(status=204, headers=CORS)
+    body = json.loads(req.post_data) if req.post_data else {}
+    log.append((req.method, path))
+    def ok(x): route.fulfill(status=200, headers={**CORS, "Content-Type": "application/json"}, body=json.dumps(x))
+    if req.method == "POST" and req.headers.get("x-csrf-token") != "TESTTOKEN": return route.fulfill(status=401, headers=CORS, body="")
+    if req.method == "POST" and path in ("/actual-times/multiple", "/materials", "/materials/remove-multiple"):
+        writes.append({"_path": path, **body}); return ok({"Success": True})
+    if req.method == "POST" and path == "/service-order/list":
+        kw = str(body.get("Keyword") or "")
+        return ok({"Rows": [o for o in ORDERS if kw in str(o["ProjectNumber"])], "TotalCount": len(ORDERS)})
+    if req.method == "GET" and path.rstrip("/") == "/customers-paging": return route.fulfill(status=405, headers=CORS, body="")
+    if req.method == "POST" and path.rstrip("/") == "/customers-paging": return ok({"TotalCount": 2, "CustomerViews": CUSTOMERS})
+    if req.method == "GET" and path == "/time-manage": return ok(json.dumps(week()))  # dubbelkodad som i verkligheten
+    if req.method == "GET" and path == "/time-types/client":
+        return ok([{"TimeTypeId": 5, "Name": "010 Arbetstid", "IsShowInMobileApp": True, "IsClaimsType": False, "AbsenceTypeId": None},
+                   {"TimeTypeId": 6, "Name": "040 Semester", "IsShowInMobileApp": True, "IsClaimsType": False, "AbsenceTypeId": 1},
+                   {"TimeTypeId": 7, "Name": "Milersättning", "IsShowInMobileApp": True, "IsClaimsType": True, "AbsenceTypeId": None}])
+    if re.match(r"^/\d+/tasks-deviations/report-time$", path): return ok([{"ProjectTaskId": 9001, "Name": "Elektriker", "ProjectId": 201}])
+    if re.match(r"^/\d+/tasks-deviations/materials$", path): return ok([{"ProjectTaskId": 9001, "TaskType": 1, "Name": "Elektriker", "Materials": []}])
+    m = re.match(r"^/(projects|projects-header)/(\d+)$", path)
+    if req.method == "GET" and m:
+        o = next((x for x in ORDERS if x["ProjectId"] == int(m.group(2))), ORDERS[0]); return ok({**o, "Description": "Testorder"})
+    if re.match(r"^/service-orders/\d+/amounts$", path): return ok({"Total": 0})
+    if re.match(r"^/projects/\d+/(total-reported-user-times|total-reported-Materials|project-economy)$", path): return ok({})
+    if req.method == "POST" and path == "/projects/reported-user-materials":
+        return ok({"Rows": [{"ActualMaterialId": 3001, "Name": "Kabel EKK 3G1,5", "ReportedQty": 10, "Price": 12, "UserId": ME, "ProjectId": 201}], "TotalCount": 1})
+    if req.method == "POST" and path in ("/projects/reported-user-times", "/project/project-invoices",
+                                         "/project/project-supplier-invoices", "/projects/list", "/customerInvoices-paging"):
+        return ok({"Rows": [], "TotalCount": 0, "CustomerInvoices": []})
+    if req.method == "GET" and path in ("/workspace/summary", "/article-groups/articles"): return ok({})
+    unexpected.append((req.method, path)); ok({})
+
+APP_HTML = """<!doctype html><html><body><h1>Projektportalen (simulerad)</h1>
+<script>sessionStorage.setItem('pp_session_rotation', JSON.stringify({csrfToken:'TESTTOKEN',loginUser:{userId:1,clientId:9,clientNumber:1000,roleCode:'PROJECTMANAGER'}}));</script></body></html>"""
+
+fails = []
+def check(name, cond, info=""):
+    print(("  OK   " if cond else "  FEL  ") + name + (f"  [{info}]" if info else ""))
+    if not cond: fails.append(name)
+
+with sync_playwright() as pw:
+    ctx = pw.chromium.launch_persistent_context(tempfile.mkdtemp(), headless=True, channel="chromium",
+        args=[f"--disable-extensions-except={EXT}", f"--load-extension={EXT}"], viewport={"width": 1500, "height": 950})
+    ctx.route("https://new-api.projektportalen.se/**", api)
+    ctx.route("https://new-app.projektportalen.se/**", lambda r: r.fulfill(status=200, content_type="text/html", body=APP_HTML))
+    sw = ctx.service_workers[0] if ctx.service_workers else ctx.wait_for_event("serviceworker")
+    ext = sw.url.split("/")[2]
+    errs = []
+    pp = ctx.new_page(); pp.goto("https://new-app.projektportalen.se/workspace"); pp.wait_for_timeout(400)
+
+    print("1) OrderPortal-vyn")
+    op = ctx.new_page(); op.on("pageerror", lambda e: errs.append("page:" + str(e)))
+    op.goto(f"chrome-extension://{ext}/orderportal/index.html"); op.wait_for_timeout(2500)
+    op.evaluate("document.querySelector('.nav-item[data-view=orders]').click()"); op.wait_for_timeout(600)
+    rows = op.locator("#orderTbody tr").count()
+    check("orderlista laddad från service-order/list", rows == 2, f"{rows} rader")
+    txt = op.inner_text("#orderTbody")
+    check("status från ProjectStatusCode", "Pågående" in txt and "Ny" in txt, txt.replace("\n", " ").replace("\t"," ")[:200])
+    op.screenshot(path=os.path.join(tempfile.gettempdir(), "op_orders.png"))
+    op.evaluate("document.querySelector('.nav-item[data-view=customers]').click()"); op.wait_for_timeout(600)
+    check("kunder via POST customers-paging", op.locator("#customerTbody tr").count() == 2)
+    op.evaluate("document.querySelector('.nav-item[data-view=time]').click()"); op.wait_for_timeout(1500)
+    ttxt = op.inner_text("#timeTbody") if op.locator("#timeTbody").count() else ""
+    check("veckans tid visas", "Montering" in ttxt or "8" in ttxt, ttxt.replace("\n", " ")[:160])
+    op.screenshot(path=os.path.join(tempfile.gettempdir(), "op_time.png"), full_page=True)
+
+    print("2) Tidrapportering (skrivning via OrderPortal-sidan)")
+    r = op.evaluate("""() => window.api.time.create({datum:'%s', tidkod:'010', timeTypeId:5, category:'actual',
+        projectNumber:'5001', antal:2.5, text:'Testrad'})""" % mon.isoformat())
+    check("skapa tid ok", r.get("ok"), r.get("error", ""))
+    w = writes[-1] if writes else {}
+    a = (w.get("ActualTimeRequests") or [{}])[0]
+    check("skapa: rätt användare, projekt, moment, antal", w.get("UserId") == ME and a.get("ProjectId") == 201 and a.get("ProjectTaskId") == 9001 and a.get("Quantity") == 2.5, json.dumps(w)[:200])
+    op.evaluate("() => window.api.time.getWeek({startDate:'%s', endDate:'%s'})" % (mon.isoformat(), (mon + dt.timedelta(days=6)).isoformat()))
+    r = op.evaluate("() => window.api.time.update('a_7001', {Quantity:6, Comment:'Ändrad', Timestamp:'%sT00:00:00'})" % mon.isoformat())
+    a = (writes[-1].get("ActualTimeRequests") or [{}])[0] if r.get("ok") else {}
+    check("ändra bevarar moment/tidkod/projekt", r.get("ok") and a.get("ActualTimeId") == 7001 and a.get("ProjectTaskId") == 9001 and a.get("TimeTypeId") == 5 and a.get("ProjectId") == 201 and a.get("Quantity") == 6, json.dumps(a)[:200])
+    r = op.evaluate("() => window.api.time.update('a_7001', {Quantity:6, Timestamp:'%sT00:00:00'})" % (mon + dt.timedelta(days=2)).isoformat())
+    check("datumbyte nekas", not r.get("ok"), r.get("error", ""))
+    r = op.evaluate("() => window.api.time.delete('a_7001')")
+    check("ta bort ger DeletedActualTimeIds=[7001]", r.get("ok") and writes[-1].get("DeletedActualTimeIds") == [7001])
+    r = op.evaluate("() => window.api.time.create({datum:'%s', category:'absence', timeTypeId:6, antal:8, text:'Ledig'})" % mon.isoformat())
+    a = (writes[-1].get("AbsenceTimeRequests") or [{}])[0] if r.get("ok") else {}
+    check("frånvaro: AbsenceId 0 + AbsenceTypeId från tidkoden", r.get("ok") and a == {"AbsenceId": 0, "AbsenceTypeId": 1, "Quantity": 8, "Comment": "Ledig"}, json.dumps(a))
+    r = op.evaluate("() => window.api.time.create({datum:'%s', category:'claims', timeTypeId:7, projectNumber:'5001', antal:30, text:'Resa'})" % mon.isoformat())
+    a = (writes[-1].get("ClaimsTimeRequests") or [{}])[0] if r.get("ok") else {}
+    check("ersättning: ProjectId + ClaimsTimeId 0", r.get("ok") and a.get("ProjectId") == 201 and a.get("ClaimsTimeId") == 0 and a.get("TimeTypeId") == 7, json.dumps(a) + str(r.get("error", "")))
+    op.evaluate("() => window.api.time.getWeek({startDate:'%s', endDate:'%s'})" % (mon.isoformat(), (mon + dt.timedelta(days=6)).isoformat()))
+    r = op.evaluate("() => window.api.time.update('UserAbsenceTimeList_8001', {Quantity:4, Timestamp:'%sT00:00:00'})" % (mon + dt.timedelta(days=1)).isoformat())
+    a = (writes[-1].get("AbsenceTimeRequests") or [{}])[0] if r.get("ok") else {}
+    check("ändra frånvaro: AbsenceId=8001, typ bevarad", r.get("ok") and a.get("AbsenceId") == 8001 and a.get("AbsenceTypeId") == 1 and a.get("Quantity") == 4, json.dumps(a) + r.get("error", ""))
+    r = op.evaluate("() => window.api.time.delete('UserAbsenceTimeList_8001')")
+    check("ta bort frånvaro: DeletedAbsenceTimeIds=[8001]", r.get("ok") and writes[-1].get("DeletedAbsenceTimeIds") == [8001])
+    r = op.evaluate("() => window.api.time.delete('UserClaimsTimeList_9501')")
+    check("ta bort ersättning: DeletedClaimsTimeIds=[9501]", r.get("ok") and writes[-1].get("DeletedClaimsTimeIds") == [9501])
+    n = len(writes)
+    r = op.evaluate("() => window.api.time.delete('a_999999')")
+    check("okänd rad nekas", not r.get("ok") and len(writes) == n, r.get("error", ""))
+    r = op.evaluate("() => window.api.time.create({datum:'%s', category:'actual', timeTypeId:5, projectNumber:'5001', antal:0})" % mon.isoformat())
+    check("0 timmar nekas", not r.get("ok") and len(writes) == n, r.get("error", ""))
+
+    print("2b) Material")
+    r = op.evaluate("""() => window.api.materials.create({projectId:201, articleId:55, articleNumber:'1234567', benamning:'Kabel EKK 3G1,5',
+        antal:10, enhet:'m', materialUnitId:3, prisPerEnhet:12, kostnad:0, purchasePrice:8, discount:0, debiterbar:true})""")
+    w = writes[-1] if r.get("ok") else {}
+    m = (w.get("ActualAndExpectedMaterialRequests") or [{}])[0]
+    check("lägg till material: POST materials, eget namn, moment, antal", r.get("ok") and w.get("_path") == "/materials" and w.get("UserId") == ME
+          and w.get("ProjectId") == 201 and w.get("ProjectTaskId") == 9001 and m.get("ReportQty") == 10 and m.get("Name") == "Kabel EKK 3G1,5", json.dumps(w)[:220] + r.get("error", ""))
+    n = len(writes)
+    r = op.evaluate("() => window.api.materials.delete(99999)")
+    check("ta bort okänt material nekas", not r.get("ok") and len(writes) == n, r.get("error", ""))
+    op.evaluate("() => window.api.materials.list(201)")
+    r = op.evaluate("() => window.api.materials.delete(3001)")
+    check("ta bort material: remove-multiple [3001]", r.get("ok") and writes[-1].get("_path") == "/materials/remove-multiple" and writes[-1].get("DeleteActualMaterialIds") == [3001], r.get("error", ""))
+    n = len(writes)
+    r = op.evaluate("() => window.api.serviceOrders.create({})")
+    check("skapa order är avstängt", not r.get("ok") and len(writes) == n, r.get("error", ""))
+
+    print("3) Skrivskydd från andra vägar")
+    dash = ctx.new_page(); dash.goto(f"chrome-extension://{ext}/dashboard.html"); dash.wait_for_timeout(500)
+    body = {"ActualTimeRequests": [{"ProjectId": 201, "Quantity": 1}], "UserId": ME, "Timestamp": mon.isoformat()}
+    q = """async (b) => { const [t] = await chrome.tabs.query({url:'https://new-app.projektportalen.se/*'});
+            return await chrome.tabs.sendMessage(t.id, {type:'pp-api-write', req:{method:'POST', path:'/actual-times/multiple', body:b}}); }"""
+    r = dash.evaluate(q, body); check("skrivning från planeringssidan nekas", not r.get("ok") and len(writes) == n, r.get("error", ""))
+    r = sw.evaluate(q, body); check("skrivning från service worker (MCP-väg) nekas", not r.get("ok") and len(writes) == n, r.get("error", ""))
+    r = op.evaluate(q, {**body, "UserId": 2}); check("annan användares tid nekas", not r.get("ok") and len(writes) == n, r.get("error", ""))
+    r = op.evaluate("""async () => { const [t] = await chrome.tabs.query({url:'https://new-app.projektportalen.se/*'});
+            return await chrome.tabs.sendMessage(t.id, {type:'pp-api-write', req:{method:'POST', path:'/customerInvoices/delete', body:{}}}); }""")
+    check("annan skriv-endpoint nekas även från OrderPortal", not r.get("ok") and len(writes) == n, r.get("error", ""))
+    r = op.evaluate("""async () => { const [t] = await chrome.tabs.query({url:'https://new-app.projektportalen.se/*'});
+            return await chrome.tabs.sendMessage(t.id, {type:'pp-api-write', req:{method:'POST', path:'/materials', body:{ProjectId:201, UserId:2, ActualAndExpectedMaterialRequests:[{ReportQty:1}]}}}); }""")
+    check("material i annans namn nekas", not r.get("ok") and len(writes) == n, r.get("error", ""))
+    r = op.evaluate("""async () => { const [t] = await chrome.tabs.query({url:'https://new-app.projektportalen.se/*'});
+            return await chrome.tabs.sendMessage(t.id, {type:'pp-api', req:{method:'POST', path:'/actual-times/multiple', body:{}}}); }""")
+    check("läskanalen släpper inte skrivanrop", not r.get("ok") and len(writes) == n, r.get("error", ""))
+    check("sidan ser inte tilläggets proxy", pp.evaluate("typeof window.__ppPlanering === 'undefined'"))
+
+    print("4) MCP-servern via bryggan")
+    node = subprocess.run(["node", "--version"], capture_output=True, text=True)
+    if node.returncode != 0 or not os.path.isdir(os.path.join(ROOT, "mcp-server", "node_modules")):
+        print("  (hoppar över – Node eller mcp-server/node_modules saknas)")
+    else:
+        client = os.path.join(tempfile.mkdtemp(), "mcp_client.mjs")
+        sdk = os.path.join(ROOT, "mcp-server", "node_modules", "@modelcontextprotocol", "sdk", "dist", "esm")
+        open(client, "w").write(f"""
+import {{ Client }} from '{sdk}/client/index.js';
+import {{ StdioClientTransport }} from '{sdk}/client/stdio.js';
+const t = new StdioClientTransport({{ command: 'node', args: ['{os.path.join(ROOT, "mcp-server", "index.js")}'],
+  env: {{ ...process.env, PP_MCP_TOKEN: 'e2e-token', PP_MCP_PORT: '47998' }}, stderr: 'ignore' }});
+const c = new Client({{ name: 'e2e', version: '1' }}); await c.connect(t);
+let s; for (let i = 0; i < 40; i++) {{ s = JSON.parse((await c.callTool({{ name: 'status', arguments: {{}} }})).content[0].text); if (s.tillaggAnslutet) break; await new Promise(r => setTimeout(r, 500)); }}
+const out = {{ status: s }};
+out.tid = (await c.callTool({{ name: 'tidrapportering', arguments: {{}} }})).content[0].text;
+out.skriv = (await c.callTool({{ name: 'las_api', arguments: {{ metod: 'POST', sokvag: 'actual-times/multiple', body: {{}} }} }})).content[0].text;
+console.log(JSON.stringify(out)); await c.close(); process.exit(0);
+""")
+        proc = subprocess.Popen(["node", client], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        time.sleep(1.5)
+        sw.evaluate("chrome.storage.local.set({mcpEnabled:true, mcpToken:'e2e-token', mcpPort:47998})")
+        for _ in range(120):  # pumpa Playwright (route-hanteraren) medan klienten kör
+            if proc.poll() is not None: break
+            op.wait_for_timeout(500)
+        out, err = proc.communicate(timeout=5)
+        res = json.loads(out.strip().splitlines()[-1]) if out.strip() else {}
+        check("MCP: tillägget anslutet och inloggat", (res.get("status") or {}).get("tillaggAnslutet") and (res.get("status") or {}).get("inloggad"), json.dumps(res.get("status")))
+        check("MCP: tidrapportering läser via bryggan", "Annan Person" in res.get("tid", ""), res.get("tid", "")[:120])
+        check("MCP: skrivning blockeras", "Blockerat" in res.get("skriv", "") and len(writes) == n, res.get("skriv", "")[:120])
+
+    print("Oväntade API-anrop:", unexpected)
+    print("Sidfel:", errs)
+    check("inga JS-fel i OrderPortal-vyn", not errs)
+    ctx.close()
+
+print("\nRESULTAT:", "ALLT OK" if not fails else f"{len(fails)} fel: {fails}")
+sys.exit(1 if fails else 0)

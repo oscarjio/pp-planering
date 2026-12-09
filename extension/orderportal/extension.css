@@ -1,0 +1,13 @@
+/* Tillägg för Chrome-versionen av OrderPortal */
+.pp-connect-banner {
+  position: fixed; left: 50%; top: 12px; transform: translateX(-50%); z-index: 10000;
+  display: flex; gap: 12px; align-items: center; padding: 10px 14px; border-radius: 8px;
+  background: #fff7e0; color: #5c4400; border: 1px solid #f0d58a; box-shadow: 0 4px 14px rgba(0,0,0,.12);
+  font: 13px system-ui, sans-serif;
+}
+.pp-connect-banner button {
+  border: 0; border-radius: 6px; padding: 6px 10px; cursor: pointer; background: #1bb89a; color: #fff; font: inherit;
+}
+.pp-ext-links { display: flex; gap: 6px; padding: 8px 12px 0; flex-wrap: wrap; }
+.pp-ext-links a { color: #d6e7e5; font-size: 12px; text-decoration: none; border: 1px solid rgba(255,255,255,.2); border-radius: 4px; padding: 3px 8px; }
+.pp-ext-links a:hover { background: rgba(255,255,255,.08); }

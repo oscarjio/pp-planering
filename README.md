@@ -1,10 +1,18 @@
 # PP Planering
 
-Chrome-tillägg för långtidsplanering av bemanning i **Projektportalen** (`new-app.projektportalen.se`).
+Chrome-tillägg för **Projektportalen** (`new-app.projektportalen.se`) med tre delar:
+
+1. **Planering** – långtidsplanering av bemanning (nedan).
+2. **OrderPortal** – samma gränssnitt som [OrderPortal](https://github.com/oscarjio/orderportal): orderlista, orderdetalj med tid, material och fakturor, veckokalender, tidrapportering och material. Använder din inloggning i Chrome, ingen egen inloggning.
+3. **MCP-brygga** – låter Claude (Desktop/Code) **läsa** Projektportalen via den lokala MCP-servern i [`mcp-server/`](mcp-server/README.md). Claude kan inte skriva något.
+
+Klicka på tilläggsikonen och välj del med knapparna uppe till höger (eller länkarna längst ner i OrderPortals meny).
+
+## Planering
 
 Visar alla stora projekt (budget ≥ 40 h, justerbart) med timmar kvar, slutdatum och hur mycket som måste mannas upp för att hinna i tid. Målet är **jämn bemanning genom hela projektet**, så att man ser tidigt om ett projekt har 2 månader och 1 500 timmar kvar.
 
-**Tillägget läser bara data.** Det kan inte ändra något i Projektportalen (se [Säkerhet](#säkerhet)).
+**Planeringen och MCP-bryggan läser bara data.** Det enda tillägget kan skriva är din egen tid och material på order i OrderPortal-vyn (se [Säkerhet](#säkerhet)).
 
 *Skärmbilderna visar påhittad testdata.*
 
@@ -22,7 +30,7 @@ Visar alla stora projekt (budget ≥ 40 h, justerbart) med timmar kvar, slutdatu
 
 ## Installera
 
-1. Hämta senaste `PP-Planering-x.y.z.zip` under [Releases](https://github.com/oscarjio/pp-planering/releases/latest).
+1. Hämta senaste `PP-Planering-x.y.z.zip` under [Releases](https://github.com/oscarjio/pp-planering/releases/latest) (för Claude: även `PP-MCP-server-x.y.z.zip`, se [mcp-server/README.md](mcp-server/README.md)).
 2. Packa upp zippen till en fast mapp, t.ex. `C:\dev\pp-planering-ext` (inte en OneDrive-mapp).
 3. Öppna `chrome://extensions`, slå på **Utvecklarläge** uppe till höger.
 4. Klicka **Läs in okomprimerat tillägg** och välj den uppackade mappen.
@@ -64,27 +72,48 @@ Minsta budget, timmar per person och vecka, period för takt, kapacitet (antal p
 2. **Tidrader per projekt**, om rollen har behörighet.
 3. **Hantera tid** (veckoöversikt) som sista utväg.
 
+## OrderPortal-vyn
+
+Samma gränssnitt och arbetssätt som OrderPortal-appen, men mot nya Projektportalen och utan egen inloggning.
+
+- **Order**: lista med filter, sortering och detaljvy med tidrader, material, kund- och leverantörsfakturor.
+- **Tidsregistrering**: veckokalender, alla tidkoder (arbetstid, tillägg, frånvaro, ersättning). Lägg till, ändra antal/kommentar och ta bort.
+- **Material**: lägg till via artikelsök/snabbval med pris från orderns prislista, och ta bort rader.
+- Kan inte: skapa eller ändra order och kunder, ändra datum på befintlig tidrad (ta bort och lägg in ny), ändra befintliga materialrader (ta bort och lägg till), visa faktura-PDF inne i vyn.
+
+Nya API:et har en del andra fältnamn än gamla OrderPortal. Alla anrop är verifierade mot `new-api`, se avsnitt 10 i [docs/projektportalen-api-v2.md](docs/projektportalen-api-v2.md).
+
 ## Säkerhet
 
-- All trafik går via `content.js`, som har en **allowlist** med endast läsande anrop: `GET` mot risk-scores, projektdetalj, time-manage och scheman samt `POST` mot två list-endpoints som bara läser. Allt annat (PUT/DELETE/andra POST) blockeras.
-- Inget lösenord eller token lagras. Tillägget använder webbläsarens befintliga session och CSRF-token från Projektportalen.
-- Ingen data skickas någon annanstans än till Projektportalen.
+All trafik går via `content.js` i Projektportalen-fliken, med din befintliga session och CSRF-token. Inget lösenord eller token lagras, och ingen data skickas någon annanstans än till Projektportalen (och till din lokala MCP-server om du slår på bryggan).
+
+`extension/allowlist.js` styr allt, med exakta sökvägar och aldrig prefix:
+
+- **Läskanalen** (planering, OrderPortal-vyn, MCP-bryggan): endast `GET` och några `POST` som bara läser listor.
+- **Skrivkanalen**: endast `actual-times/multiple` (tid), `materials` (lägg till material) och `materials/remove-multiple` (ta bort material). Den tar bara emot anrop från tilläggets egen OrderPortal-sida. Bodyn kontrolleras: alltid ditt eget användar-id, rimliga antal och inga okända fält.
+- **MCP-bryggan** kan bara använda läskanalen. MCP-servern har dessutom en egen spärr och filtrerar bort personnummer innan något når Claude.
+- Ändra/ta bort utgår alltid från originalraden som hämtats (moment, tidkod och projekt följer med). Ordernummer måste matcha exakt en order, annars avbryts sparningen.
 
 ## Utveckling
 
 ```
 extension/
   manifest.json      MV3
-  background.js      öppnar översikten
-  content.js         skrivskyddad API-proxy i Projektportalen-fliken
-  dashboard.*        översiktssidan
+  allowlist.js       vad som får läsas/skrivas (delas med mcp-server)
+  background.js      öppnar sidorna + MCP-bryggan (WebSocket till lokal server)
+  content.js         API-proxy i Projektportalen-fliken (läs- och skrivkanal)
+  dashboard.*        planeringen
+  mcp.html/.js       MCP-inställningar
+  orderportal/       OrderPortal-vyn (renderer/styles från orderportal, pp-client portad, api-shim.js ersätter Electron)
   lib/calc.js        beräkningar (ren logik)
   lib/data.js        datainhämtning
   lib/charts.js      SVG-diagram
 test/calc.test.js    node --test test/calc.test.js
-test/e2e_extension.py  end-to-end i Chromium mot simulerat API (se filhuvud)
+test/e2e_extension.py    end-to-end, planeringen
+test/e2e_orderportal.py  end-to-end, OrderPortal-vyn, skrivspärrar och MCP via bryggan
+mcp-server/              MCP-servern (Node), se mcp-server/README.md
 ```
 
-Release: pusha en tagg `vX.Y.Z` → GitHub Actions kör testerna, sätter versionen i manifestet, zippar `extension/` och lägger zippen på releasen.
+Release: publicera en release med tagg `vX.Y.Z` (eller pusha taggen). GitHub Actions kör testerna, sätter versionen och lägger två zippar på releasen: `PP-Planering-x.y.z.zip` (tillägget) och `PP-MCP-server-x.y.z.zip` (servern, färdig med `node_modules`).
 
 API-kartläggningen finns i `docs/projektportalen-api-v2.md`. Projektportalens API är inofficiellt och kan ändras utan förvarning.

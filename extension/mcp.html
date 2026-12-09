@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="sv">
+<head>
+  <meta charset="utf-8">
+  <title>MCP-brygga – PP Planering</title>
+  <link rel="stylesheet" href="dashboard.css">
+  <style>
+    .mcp { max-width: 760px; margin: 24px auto; padding: 0 16px; }
+    .card-box { background: #fff; border: 1px solid #e5e8ee; border-radius: 10px; padding: 18px 20px; margin-bottom: 16px; }
+    .status { padding: 8px 12px; border-radius: 8px; font-weight: 600; }
+    .status.ok { background: #e6f6ef; color: #146c43; }
+    .status.bad { background: #fdecec; color: #a12622; }
+    .status.off { background: #f1f3f6; color: #555; }
+    label { display: block; font-weight: 600; margin: 12px 0 4px; }
+    input[type=text], input[type=password], input[type=number] { width: 100%; box-sizing: border-box; padding: 7px 9px; border: 1px solid #d5dae2; border-radius: 6px; font: inherit; }
+    .row { display: flex; gap: 10px; align-items: center; margin-top: 14px; }
+    pre { background: #f6f8fa; padding: 10px 12px; border-radius: 6px; overflow: auto; font-size: 12px; }
+    .muted { color: #6b7280; font-size: 13px; }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <img src="icons/icon32.png" alt="" width="28" height="28">
+      <div><h1>MCP-brygga</h1><div class="brand-sub">Låt Claude läsa Projektportalen via din inloggning</div></div>
+    </div>
+    <div class="top-actions">
+      <a class="btn" href="dashboard.html">Planering</a>
+      <a class="btn" href="orderportal/index.html">OrderPortal</a>
+    </div>
+  </header>
+
+  <main class="mcp">
+    <section class="card-box">
+      <div id="status" class="status off">…</div>
+      <p class="muted" id="stats"></p>
+      <label><input type="checkbox" id="enabled"> Aktivera MCP-bryggan</label>
+      <label for="token">Token (från MCP-servern, <code>%USERPROFILE%\.pp-mcp\token</code>)</label>
+      <input id="token" type="password" autocomplete="off" spellcheck="false">
+      <label for="port">Port</label>
+      <input id="port" type="number" value="47821" min="1024" max="65535">
+      <div class="row"><button id="save" class="btn primary">Spara och anslut</button><span class="muted" id="saved"></span></div>
+    </section>
+
+    <section class="card-box">
+      <h2>Säkerhet</h2>
+      <p>Bryggan kan bara <b>läsa</b>. Varje anrop kontrolleras mot en allowlist både i MCP-servern och här i tillägget,
+        och bryggan har ingen väg till tidrapporteringen. Personnummer och liknande filtreras bort i servern innan något når Claude.
+        Du ser samma data som din inloggade användare i Projektportalen.</p>
+    </section>
+
+    <section class="card-box">
+      <h2>Installera servern</h2>
+      <p class="muted">Kräver Node 18+. Hämta <code>PP-MCP-server-x.y.z.zip</code> från samma release som tillägget och packa upp den, t.ex. till <code>C:\dev\pp-mcp</code>.</p>
+      <p>Claude Desktop – <code>%APPDATA%\Claude\claude_desktop_config.json</code>:</p>
+      <pre>{
+  "mcpServers": {
+    "projektportalen": {
+      "command": "node",
+      "args": ["C:\\dev\\pp-mcp\\index.js"]
+    }
+  }
+}</pre>
+      <p>Claude Code: <code>claude mcp add projektportalen -- node C:\dev\pp-mcp\index.js</code></p>
+      <p class="muted">Första gången servern startar skapas token-filen. Klistra in innehållet ovan.</p>
+    </section>
+  </main>
+  <script src="mcp.js"></script>
+</body>
+</html>

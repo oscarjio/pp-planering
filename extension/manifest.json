@@ -1,25 +1,46 @@
 {
   "manifest_version": 3,
-  "name": "PP Planering – bemanningsöversikt",
+  "name": "PP Planering – bemanning, OrderPortal och MCP",
   "short_name": "PP Planering",
-  "version": "0.2.1",
-  "description": "Långtidsplanering för stora projekt i Projektportalen: kvarvarande timmar mot slutdatum, uppmanningsbehov och kapacitet. Läser endast data.",
+  "version": "0.3.0",
+  "description": "Bemanningsplanering, OrderPortal-vy (order, veckokalender, tidrapportering) och read-only MCP-brygga för Projektportalen. Skriver bara tidrapporter.",
   "minimum_chrome_version": "116",
-  "permissions": ["storage", "scripting"],
+  "permissions": [
+    "storage",
+    "scripting",
+    "alarms"
+  ],
   "host_permissions": [
     "https://new-app.projektportalen.se/*",
     "https://new-api.projektportalen.se/*"
   ],
-  "background": { "service_worker": "background.js" },
+  "background": {
+    "service_worker": "background.js"
+  },
   "action": {
     "default_title": "Öppna PP Planering",
-    "default_icon": { "16": "icons/icon16.png", "32": "icons/icon32.png", "48": "icons/icon48.png", "128": "icons/icon128.png" }
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
   },
-  "icons": { "16": "icons/icon16.png", "32": "icons/icon32.png", "48": "icons/icon48.png", "128": "icons/icon128.png" },
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
   "content_scripts": [
     {
-      "matches": ["https://new-app.projektportalen.se/*"],
-      "js": ["content.js"],
+      "matches": [
+        "https://new-app.projektportalen.se/*"
+      ],
+      "js": [
+        "allowlist.js",
+        "content.js"
+      ],
       "run_at": "document_idle"
     }
   ]

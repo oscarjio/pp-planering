@@ -22,7 +22,7 @@
       let r = await ping(t.id);
       if (!r) {
         try {
-          await chrome.scripting.executeScript({ target: { tabId: t.id }, files: ['content.js'] });
+          await chrome.scripting.executeScript({ target: { tabId: t.id }, files: ['allowlist.js', 'content.js'] });
           r = await ping(t.id);
         } catch { /* fliken kanske laddar */ }
       }
