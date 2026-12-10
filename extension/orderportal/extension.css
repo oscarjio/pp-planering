@@ -11,3 +11,11 @@
 .pp-ext-links { display: flex; gap: 6px; padding: 8px 12px 0; flex-wrap: wrap; }
 .pp-ext-links a { color: #d6e7e5; font-size: 12px; text-decoration: none; border: 1px solid rgba(255,255,255,.2); border-radius: 4px; padding: 3px 8px; }
 .pp-ext-links a:hover { background: rgba(255,255,255,.08); }
+
+/* v0.4.0: [hidden] ska alltid dölja (knapparnas display-regel skrev över det) */
+[hidden] { display: none !important; }
+/* Sidrubriken i toppfältet syntes inte mot den mörka bakgrunden */
+.topbar-center .page-title { color: #d6e7e5; }
+/* Funktioner som inte finns i tillägget (görs i Projektportalen) */
+.action.pp-unavailable, .tab.pp-unavailable { opacity: .45; cursor: not-allowed; }
+.pp-readonly-note { margin: 0 0 8px; font-size: 11.5px; color: var(--text-dim, #6b7a79); }

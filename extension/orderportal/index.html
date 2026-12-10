@@ -381,14 +381,6 @@
 
         <div class="time-layout">
           <aside class="time-calendar">
-            <div class="period-select">
-              <label>Period</label>
-              <select id="periodSelect">
-                <option>Månadsutbet. 2026-04-01 – 2026-04-30</option>
-                <option>Månadsutbet. 2026-03-01 – 2026-03-31</option>
-                <option>Veckoutbet. V.16 2026</option>
-              </select>
-            </div>
             <div class="mini-cal" id="miniCal"></div>
             <div class="timmar-footer">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
@@ -579,7 +571,7 @@
         </div>
         <div class="field">
           <label>Anställd <span class="req">*</span></label>
-          <div class="input-wrap"><input type="text" name="anstalld" value="106" required /><span class="hint">OSCAR NIKLASSON</span></div>
+          <div class="input-wrap"><input type="text" name="anstalld" readonly title="Tid rapporteras alltid på den inloggade användaren" /><span class="hint" id="anstalldHint"></span></div>
         </div>
         <div class="field">
           <label>Tidkod <span class="req">*</span></label>
@@ -604,11 +596,11 @@
           <label>Projekt</label>
           <div class="input-wrap"><input type="text" name="projekt" /><button type="button" class="icon-btn">🔍</button></div>
         </div>
-        <div class="field">
+        <div class="field" hidden data-pp-unused>
           <label>Objekt</label>
           <div class="input-wrap"><input type="text" name="objekt" /><button type="button" class="icon-btn">🔍</button></div>
         </div>
-        <div class="field">
+        <div class="field" hidden data-pp-unused>
           <label>Resultatenhet</label>
           <div class="input-wrap"><input type="text" name="resultatenhet" value="50" /><span class="hint">Industri</span><button type="button" class="icon-btn">🔍</button></div>
         </div>
@@ -824,5 +816,6 @@
   <script src="pp-client.js"></script>
   <script src="api-shim.js"></script>
   <script src="renderer.js"></script>
+  <script src="extension-ui.js"></script>
 </body>
 </html>

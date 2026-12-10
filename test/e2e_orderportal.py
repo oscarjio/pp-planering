@@ -21,7 +21,7 @@ def d(x): return x.isoformat() + "T00:00:00"
 ME = 1
 ORDERS = [
     {"ProjectId": 201, "ProjectNumber": 5001, "ProjectName": "Byte av belysning", "CustomerName": "Exempel AB", "CustomerNumber": "K100",
-     "ProjectManager": "Test Testsson", "Price": 12000, "ProjectStatusCode": "ACTIVE", "StartDateString": mon.isoformat(), "IsFavorite": False},
+     "ProjectManager": "Test Testsson", "Address": "Testgatan <b>1</b>", "Price": 12000, "ProjectStatusCode": "ACTIVE", "StartDateString": mon.isoformat(), "IsFavorite": False},
     {"ProjectId": 202, "ProjectNumber": 5002, "ProjectName": "Felsökning pump", "CustomerName": "Testkommunen", "CustomerNumber": "K200",
      "ProjectManager": "Test Testsson", "Price": 0, "ProjectStatusCode": "OPEN", "StartDateString": mon.isoformat(), "IsFavorite": True},
 ]
@@ -109,7 +109,21 @@ with sync_playwright() as pw:
     ttxt = op.inner_text("#timeTbody") if op.locator("#timeTbody").count() else ""
     check("veckans tid visas", "Montering" in ttxt or "8" in ttxt, ttxt.replace("\n", " ")[:160])
     op.screenshot(path=os.path.join(tempfile.gettempdir(), "op_time.png"), full_page=True)
+    check("Order-kolumnen visar ordernummer (inte ProjectId)", "5001" in ttxt and "\t201\t" not in ttxt, ttxt.replace("\n", " ")[:120])
+    op.click("#btnAddTime"); op.wait_for_timeout(400)
+    anst = op.input_value('#formTime input[name="anstalld"]')
+    check("tidsdialogen visar inloggad användare (inget hårdkodat namn)", anst == "Test Testsson" and "NIKLASSON" not in op.content().upper(), anst)
+    check("oanvända fält (Objekt, Resultatenhet) dolda", not op.is_visible('#formTime input[name="objekt"]') and not op.is_visible('#formTime input[name="resultatenhet"]'))
+    op.keyboard.press("Escape")
+    n_dead = op.locator(".action.pp-unavailable").count()
+    check("knappar utan funktion markerade 'Görs i Projektportalen'", n_dead >= 10, f"{n_dead} st")
+    check("stubb-vyer dolda i menyn", not op.is_visible('.nav-item[data-view="contacts"]') and not op.is_visible('.nav-item[data-view="reports-time"]'))
 
+    op.evaluate("document.querySelector('.nav-item[data-view=orders]').click()"); op.wait_for_timeout(500)
+    op.dblclick("#orderTbody tr >> nth=0"); op.wait_for_timeout(1500)
+    check("orderdetalj: belopp från ordern när amounts är 0", "12" in op.inner_text("#detailAmount"), op.inner_text("#detailAmount"))
+    check("orderdetalj: bara 'Lägg till tid' på tidfliken", op.is_visible("#btnDetailAddTime") and not op.is_visible("#btnDetailAddMaterial"))
+    check("orderdetalj: HTML i API-text visas som text", op.locator("#detailInfo b").count() == 0 and "<b>" in op.inner_text("#detailInfo"), op.inner_text("#detailInfo").replace("\n", " ")[:120])
     print("2) Tidrapportering (skrivning via OrderPortal-sidan)")
     r = op.evaluate("""() => window.api.time.create({datum:'%s', tidkod:'010', timeTypeId:5, category:'actual',
         projectNumber:'5001', antal:2.5, text:'Testrad'})""" % mon.isoformat())

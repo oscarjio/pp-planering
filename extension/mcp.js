@@ -53,6 +53,7 @@ $('newToken').addEventListener('click', async () => {
   $('enabled').checked = true;
   await showToken();
   $('copied').textContent = 'Ny token skapad – kopiera den och klistra in i Claude Desktop.';
+  setTimeout(render, 300);
 });
 
 $('copy').addEventListener('click', async () => {

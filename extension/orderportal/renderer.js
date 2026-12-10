@@ -154,7 +154,8 @@
       planning: 'TIDPLANERING',
       'reports-order': 'RAPPORTCENTRAL',
       'reports-time': 'RAPPORTCENTRAL',
-      contacts: 'KONTAKTER'
+      contacts: 'KONTAKTER',
+      'order-detail': 'ORDER'
     };
     $('#pageTitle').textContent = titles[name] || name.toUpperCase();
     if (name === 'home') renderHome();
@@ -240,13 +241,13 @@
         kind: work ? 'arbete' : 'tillägg',
         datum,
         tidkod: pick(t, 'TimeTypeName', 'ProjectTaskName', 'ParentTaskName') || (work ? 'Arbetstid' : ''),
-        order: String(t.ProjectNumber || t.ProjectId || ''),
+        order: orderNumberOf(t),
         projectId: t.ProjectId,
         projekt: t.ProjectName || '',
         text: t.Comment || '',
         antal: qty,
         isWork: work,
-        status: t.IsApproved ? 'Klar' : 'Pågående'
+        status: (t.IsApproved || t.Approved) ? 'Klar' : 'Pågående'
       });
     }
     const extraLists = [
@@ -271,13 +272,13 @@
           kind: def.kind,
           datum,
           tidkod: pick(r, 'TimeTypeName', 'AbsenceTypeName', 'ClaimsTypeName', 'Name') || def.kind,
-          order: String(r.ProjectNumber || r.ProjectId || ''),
+          order: orderNumberOf(r),
           projectId: r.ProjectId,
           projekt: r.ProjectName || '',
           text: r.Comment || '',
           antal: qty,
           isWork: false,
-          status: r.IsApproved ? 'Klar' : 'Pågående'
+          status: (r.IsApproved || r.Approved) ? 'Klar' : 'Pågående'
         });
       }
     }
@@ -874,9 +875,8 @@
       const projNum = pick(project, 'ProjectNumber') || order.nummer;
       $('#detailTitle').textContent = `${projNum} – ${projName}`;
       $('#detailSubtitle').textContent = pick(project, 'CustomerName', 'Client') || order.kund || '';
-      const amount = pick(amounts, 'TotalAmount', 'Total', 'Price')
-        ?? pick(project, 'Price', 'OfferPrice', 'EstimatedPrice')
-        ?? order.belopp;
+      const amount = [pick(amounts, 'TotalAmount', 'Total', 'Price'), pick(project, 'Price', 'OfferPrice', 'EstimatedPrice'), order.belopp]
+        .map(Number).find(x => Number.isFinite(x) && x !== 0) ?? 0;
       $('#detailAmount').textContent = fmtMoney(Number(amount) || 0);
 
       // Information-kortet
@@ -886,10 +886,10 @@
       const kund = pick(project, 'CustomerName', 'Client') || order.kund || '';
       $('#detailInfo').innerHTML = `
         <div style="display:grid;grid-template-columns:auto 1fr;gap:6px 12px;font-size:12.5px;">
-          <div style="color:var(--text-dim);">Adress</div><div>${adress || '-'}</div>
-          <div style="color:var(--text-dim);">Stad</div><div>${stad || '-'}</div>
-          <div style="color:var(--text-dim);">Projektledare</div><div>${pl || '-'}</div>
-          <div style="color:var(--text-dim);">Kund</div><div>${kund || '-'}</div>
+          <div style="color:var(--text-dim);">Adress</div><div>${escH(adress) || '-'}</div>
+          <div style="color:var(--text-dim);">Stad</div><div>${escH(stad) || '-'}</div>
+          <div style="color:var(--text-dim);">Projektledare</div><div>${escH(pl) || '-'}</div>
+          <div style="color:var(--text-dim);">Kund</div><div>${escH(kund) || '-'}</div>
         </div>`;
 
       // Status-kortet
@@ -897,8 +897,8 @@
       const prisTyp = pick(project, 'PriceType', 'PriceTypeName') || '';
       $('#detailStatus').innerHTML = `
         <div style="display:grid;grid-template-columns:auto 1fr;gap:6px 12px;font-size:12.5px;">
-          <div style="color:var(--text-dim);">Status</div><div>${status || '-'}</div>
-          <div style="color:var(--text-dim);">Pris-typ</div><div>${prisTyp || '-'}</div>
+          <div style="color:var(--text-dim);">Status</div><div>${escH(status) || '-'}</div>
+          <div style="color:var(--text-dim);">Pris-typ</div><div>${escH(prisTyp) || '-'}</div>
         </div>`;
 
       // Hämta tidrader + material parallellt via dedikerade endpoints
@@ -978,7 +978,7 @@
       renderDetailTable();
     } catch (e) {
       console.error('[renderer] Kunde inte hämta orderdetalj:', e);
-      $('#detailInfo').innerHTML = `<div class="muted">Kunde inte hämta detaljer: ${e.message}</div>`;
+      $('#detailInfo').innerHTML = `<div class="muted">Kunde inte hämta detaljer: ${escH(e.message)}</div>`;
       if (currentDetailOrder) {
         currentDetailOrder._loading = false;
         currentDetailOrder._loadingTime = false;
@@ -995,6 +995,19 @@
     }
   }
 
+  // Nya API:et: tidrader saknar ProjectNumber, men ProjectName börjar med ordernumret ("5101 Byte av …").
+  function orderNumberOf(r) {
+    if (r.ProjectNumber) return String(r.ProjectNumber);
+    const m = /^\s*(\d+)\s/.exec(String(r.ProjectName || ''));
+    if (m) return m[1];
+    const o = (typeof orders !== 'undefined' && Array.isArray(orders)) ? orders.find(x => Number(x._raw?.ProjectId) === Number(r.ProjectId)) : null;
+    return o ? String(o.nummer) : String(r.ProjectId || '');
+  }
+  // Text från API:et (kommentarer, namn, adresser) sätts aldrig som HTML.
+  function escH(s) {
+    return String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' })[c]);
+  }
+
   function renderDetailTable() {
     const timeRows = currentDetailOrder?.timeRows || [];
     const materialRows = currentDetailOrder?.materialRows || [];
@@ -1006,7 +1019,7 @@
     if (currentDetailOrder?._error) {
       const colspan = currentDetailTab === 'time' ? 5 : 6;
       thead.innerHTML = '';
-      tbody.innerHTML = `<tr><td colspan="${colspan}" style="padding:24px;text-align:center;color:var(--danger,#c0392b);">Kunde inte hämta data: ${currentDetailOrder._error}</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="${colspan}" style="padding:24px;text-align:center;color:var(--danger,#c0392b);">Kunde inte hämta data: ${escH(currentDetailOrder._error)}</td></tr>`;
       return;
     }
 
@@ -1033,24 +1046,24 @@
       thead.innerHTML = `<tr class="th-labels"><th>Datum</th><th>Användare</th><th>Aktivitet</th><th>Tidkod</th><th>Antal</th><th>Kommentar</th></tr>`;
       tbody.innerHTML = (Array.isArray(timeRows) ? timeRows : []).map(r => `
         <tr>
-          <td>${(pick(r, 'ReportDate', 'Timestamp', 'Date') || '').toString().substring(0,10)}</td>
-          <td>${pick(r, 'UserName', 'Name') || ''}</td>
-          <td>${pick(r, 'TaskName', 'ProjectTaskName') || ''}</td>
-          <td>${pick(r, 'TimeTypeName') || (r.TimeTypeId === 0 ? 'Arbetstid' : '') || ''}</td>
+          <td>${escH((pick(r, 'ReportDate', 'Timestamp', 'Date') || '').toString().substring(0,10))}</td>
+          <td>${escH(pick(r, 'UserName', 'Name') || '')}</td>
+          <td>${escH(pick(r, 'TaskName', 'ProjectTaskName') || '')}</td>
+          <td>${escH(pick(r, 'TimeTypeName') || (r.TimeTypeId === 0 ? 'Arbetstid' : '') || '')}</td>
           <td>${Number(pick(r, 'Quantity', 'Hours') || 0)}</td>
-          <td>${pick(r, 'Comment', 'Text') || ''}</td>
+          <td>${escH(pick(r, 'Comment', 'Text') || '')}</td>
         </tr>`).join('') || '<tr><td colspan="6" class="muted" style="padding:16px;">Inga tidrader</td></tr>';
     } else if (currentDetailTab === 'material') {
       thead.innerHTML = `<tr class="th-labels"><th>Datum</th><th>Användare</th><th>Material</th><th>Artikelnr</th><th>Antal</th><th>Enhet</th><th>Pris</th><th style="width:36px;"></th></tr>`;
       tbody.innerHTML = (Array.isArray(materialRows) ? materialRows : []).map(r => {
-        const matId = r.ActualMaterialId || r.Id || 0;
+        const matId = Number(r.ActualMaterialId || r.Id || 0) || 0;
         return `<tr>
-          <td>${(pick(r, 'Timestamp', 'Date', 'TimestampString', 'ReportedDate', 'RegistrationDate', 'CreatedDate', 'ReportDate') || '').toString().substring(0,10)}</td>
-          <td>${pick(r, 'UserName', 'ReporterName', 'ReportedByName', 'Name') || ''}</td>
-          <td>${pick(r, 'ArticleName', 'MaterialName', 'ProductName', 'Description', 'Name') || ''}</td>
-          <td>${pick(r, 'ArticleNumber', 'ArticleNr', 'ProductNumber', 'MaterialNumber') || ''}</td>
+          <td>${escH((pick(r, 'Timestamp', 'Date', 'TimestampString', 'ReportedDate', 'RegistrationDate', 'CreatedDate', 'ReportDate') || '').toString().substring(0,10))}</td>
+          <td>${escH(pick(r, 'UserName', 'ReporterName', 'ReportedByName', 'Name') || '')}</td>
+          <td>${escH(pick(r, 'ArticleName', 'MaterialName', 'ProductName', 'Description', 'Name') || '')}</td>
+          <td>${escH(pick(r, 'ArticleNumber', 'ArticleNr', 'ProductNumber', 'MaterialNumber') || '')}</td>
           <td>${Number(pick(r, 'ReportedQty', 'Quantity', 'Qty', 'Amount') || 0)}</td>
-          <td>${pick(r, 'MaterialUnitCode', 'UnitCode', 'Unit') || ''}</td>
+          <td>${escH(pick(r, 'MaterialUnitCode', 'UnitCode', 'Unit') || '')}</td>
           <td>${fmtMoney(Number(pick(r, 'Price', 'UnitPrice', 'SalesPrice') || 0))}</td>
           <td style="text-align:center;">${matId ? `<button class="icon-btn mat-del" data-mat-id="${matId}" title="Ta bort" style="background:transparent;border:none;cursor:pointer;color:var(--danger,#ef4444);font-size:14px;">🗑</button>` : ''}</td>
         </tr>`;
@@ -1059,11 +1072,11 @@
       const rows = currentDetailOrder?.customerInvoices || [];
       thead.innerHTML = `<tr class="th-labels"><th>Nummer</th><th>Namn</th><th>Datum</th><th>Förfall</th><th>Belopp</th><th>Status</th></tr>`;
       tbody.innerHTML = rows.map(r => `
-        <tr data-invoice-id="${r.InvoiceId}" data-invoice-type="customer" style="cursor:pointer;">
-          <td>${r.InvoiceNumber || ''}</td>
-          <td>${r.Name || ''}</td>
-          <td>${(r.InvoiceDate||'').substring(0,10)}</td>
-          <td>${(r.DueDate||'').substring(0,10)}</td>
+        <tr data-invoice-id="${escH(r.InvoiceId)}" data-invoice-type="customer" style="cursor:pointer;">
+          <td>${escH(r.InvoiceNumber)}</td>
+          <td>${escH(r.Name)}</td>
+          <td>${escH((r.InvoiceDate||'').substring(0,10))}</td>
+          <td>${escH((r.DueDate||'').substring(0,10))}</td>
           <td>${fmtMoney(Number(r.Amount)||0)}</td>
           <td>${r.PaidInFull ? 'Betald' : 'Obetald'}</td>
         </tr>`).join('') || '<tr><td colspan="6" class="muted" style="padding:16px;">Inga kundfakturor</td></tr>';
@@ -1071,11 +1084,11 @@
       const rows = currentDetailOrder?.supplierInvoices || [];
       thead.innerHTML = `<tr class="th-labels"><th>Nummer</th><th>Namn</th><th>Datum</th><th>Förfall</th><th>Belopp</th><th>Status</th></tr>`;
       tbody.innerHTML = rows.map(r => `
-        <tr data-invoice-id="${r.InvoiceId}" data-invoice-type="supplier" style="cursor:pointer;">
-          <td>${r.InvoiceNumber || ''}</td>
-          <td>${r.Name || ''}</td>
-          <td>${(r.InvoiceDate||'').substring(0,10)}</td>
-          <td>${(r.DueDate||'').substring(0,10)}</td>
+        <tr data-invoice-id="${escH(r.InvoiceId)}" data-invoice-type="supplier" style="cursor:pointer;">
+          <td>${escH(r.InvoiceNumber)}</td>
+          <td>${escH(r.Name)}</td>
+          <td>${escH((r.InvoiceDate||'').substring(0,10))}</td>
+          <td>${escH((r.DueDate||'').substring(0,10))}</td>
           <td>${fmtMoney(Number(r.Amount)||0)}</td>
           <td>${r.PaidInFull ? 'Betald' : 'Obetald'}</td>
         </tr>`).join('') || '<tr><td colspan="6" class="muted" style="padding:16px;">Inga leverantörsfakturor</td></tr>';
@@ -1107,8 +1120,7 @@
     const today = new Date().toISOString().slice(0, 10);
     const orderNr = currentDetailOrder.nummer || '';
     openModal('modalTime', {
-      datum: today, anstalld: '106', antal: '', tidkod: '010',
-      resultatenhet: '50',
+      datum: today, anstalld: window.__ppUserName || '', antal: '', tidkod: '010',
       kundorder: orderNr
     });
     // Visa beskrivning i kundorder-hint
@@ -1802,11 +1814,11 @@
         t.status === 'Pågående' ? 'pagande' :
         t.status === 'Refuserad' ? 'refuserad' : '';
       tr.innerHTML = `
-        <td>${t.datum}</td>
-        <td>${t.tidkod}</td>
-        <td>${t.order}</td>
-        <td>${t.projekt}</td>
-        <td>${t.text}</td>
+        <td>${escH(t.datum)}</td>
+        <td>${escH(t.tidkod)}</td>
+        <td>${escH(t.order)}</td>
+        <td>${escH(t.projekt)}</td>
+        <td>${escH(t.text)}</td>
         <td>${t.antal}</td>
         <td><span class="status-pill ${statusClass}">${t.status}</span></td>
         <td></td>
@@ -2351,8 +2363,7 @@
     $('#modalTime .modal-head h2').textContent = 'Tidsregistrering';
     const today = new Date().toISOString().slice(0, 10);
     openModal('modalTime', {
-      datum: today, anstalld: '106', antal: '', tidkod: '010',
-      resultatenhet: '50'
+      datum: today, anstalld: window.__ppUserName || '', antal: '', tidkod: '010'
     });
     // Alltid starta på Tidkod-fliken
     if (typeof switchModalTab === 'function') switchModalTab('form');
@@ -2643,9 +2654,11 @@
       console.warn('[renderer] authStatus fail:', e.message);
     }
 
+    window.__ppUserName = name;
+    const escU = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' })[c]);
     footer.innerHTML = `
-      <div style="margin-bottom:6px;color:#fff;font-weight:600;font-size:12px;">${name}</div>
-      <div style="margin-bottom:10px;font-size:11px;color:#8ab2ad;">${client || ''}</div>
+      <div style="margin-bottom:6px;color:#fff;font-weight:600;font-size:12px;">${escU(name)}</div>
+      <div style="margin-bottom:10px;font-size:11px;color:#8ab2ad;">${escU(client)}</div>
       <button id="btnLogout"
         style="background:transparent;border:1px solid rgba(255,255,255,.25);color:#d6e7e5;padding:6px 10px;border-radius:4px;cursor:pointer;font-size:12px;width:100%;display:flex;align-items:center;justify-content:center;gap:6px;">
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
