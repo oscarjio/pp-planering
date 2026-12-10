@@ -11,7 +11,8 @@ async function render() {
   const el = $('status');
   if (!st.enabled) { el.className = 'status off'; el.textContent = 'MCP-bryggan är avstängd'; }
   else if (st.connected) { el.className = 'status ok'; el.textContent = '✓ Claude är ansluten'; }
-  else { el.className = 'status bad'; el.textContent = 'Väntar på Claude' + (st.lastError ? ' – ' + st.lastError : ''); }
+  // Att vänta på Claude är normalt (Claude Desktop är inte igång) – gul. Rött bara vid fel.
+  else { el.className = 'status ' + (st.lastError && !st.waiting ? 'bad' : 'wait'); el.textContent = 'Väntar på Claude' + (st.lastError ? ' – ' + st.lastError : ''); }
   $('stats').textContent = st.enabled ? `Anrop: ${st.requests || 0} · Blockerade: ${st.blocked || 0}` + (st.lastRequest ? ` · Senast: ${st.lastRequest}` : '') : '';
   $('n3').classList.toggle('done', !!st.connected);
 }

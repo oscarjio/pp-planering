@@ -55,7 +55,7 @@ async function connect() {
   sock.onopen = () => sock.send(JSON.stringify({ type: 'hello', token, version: chrome.runtime.getManifest().version }));
   sock.onmessage = async (ev) => {
     let msg; try { msg = JSON.parse(ev.data); } catch { return; }
-    if (msg.type === 'welcome') { setState({ connected: true, lastError: '' }); return; }
+    if (msg.type === 'welcome') { setState({ connected: true, waiting: false, lastError: '' }); return; }
     if (msg.type === 'ping') { try { sock.send(JSON.stringify({ type: 'pong' })); } catch {} return; }
     if (msg.type === 'request') {
       const reply = await handleRequest(msg).catch((e) => ({ ok: false, error: String((e && e.message) || e) }));
@@ -64,7 +64,7 @@ async function connect() {
   };
   sock.onclose = (ev) => {
     if (ws === sock) ws = null;
-    setState({ connected: false, lastError: ev.reason || (ev.code === 1006 ? 'starta Claude Desktop (MCP-tillägget körs inte)' : `stängd (${ev.code})`) });
+    setState({ connected: false, waiting: !ev.reason && ev.code === 1006, lastError: ev.reason || (ev.code === 1006 ? 'starta Claude Desktop (MCP-tillägget körs inte)' : `stängd (${ev.code})`) });
   };
   sock.onerror = () => {};
 }
