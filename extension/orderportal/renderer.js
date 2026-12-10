@@ -1565,8 +1565,16 @@
         binaryObjectUrl: row.BinaryObjectUrl,
         vismaId: row.VismaId,
         thirdPartyId: row.ThirdPartyId,
+        supplierInvoiceUrl: row.SupplierInvoiceUrl,
       };
       const resp = await window.api?.invoices?.pdf?.(id, type, meta);
+      // Tillägget öppnar länkade PDF:er i en ny flik i stället för att bädda in dem.
+      if (resp?.ok && resp.openedInTab) {
+        modal.hidden = true;
+        frame.src = 'about:blank';
+        showToast('Fakturan öppnades i en ny flik.');
+        return;
+      }
       // main returnerar { ok, dataUrl | path | error }
       const pdfUrl = resp?.dataUrl || resp?.url || resp?.path;
       if (resp?.ok && pdfUrl) {
@@ -1578,7 +1586,7 @@
     } catch (err) {
       titleEl.textContent = title;
       modal.hidden = true;
-      alert(`Ingen PDF kunde hämtas: ${err.message || 'okänt fel'}`);
+      showToast(`Ingen PDF kunde hämtas: ${err.message || 'okänt fel'}`, 'warn');
     }
   });
 
@@ -2718,7 +2726,8 @@
       if (resp?.error !== 'Avbrutet') alert('PDF-export misslyckades: ' + (resp?.error || '?'));
       return;
     }
-    alert('PDF sparad: ' + resp.filePath);
+    if (resp.filePath) alert('PDF sparad: ' + resp.filePath);
+    else showToast('Utskriftsvyn öppnades – välj "Spara som PDF" som skrivare.');
   }
 
   // Skriv ut-knapp (orderlistan)

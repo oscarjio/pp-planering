@@ -364,7 +364,7 @@
       supplier: wrap((pid, args) => client.getOrderSupplierInvoices(pid, args)),
       pdf: async (_id, _type, meta) => {
         const url = meta && (meta.fileUrl || meta.SupplierInvoiceUrl || meta.supplierInvoiceUrl);
-        if (url && /^https:\/\//.test(url)) { await chrome.tabs.create({ url, active: true }); return { ok: false, error: 'PDF:en öppnades i en ny flik.' }; }
+        if (url && /^https:\/\//.test(url)) { await chrome.tabs.create({ url, active: true }); return { ok: true, openedInTab: true }; }
         return { ok: false, error: 'PDF kan inte visas i tillägget – öppna fakturan i Projektportalen.' };
       },
     },
@@ -381,7 +381,7 @@
       const w = window.open(url, '_blank');
       if (!w) return { ok: false, error: 'Popup blockerad' };
       w.addEventListener('load', () => setTimeout(() => w.print(), 300));
-      return { ok: true };
+      return { ok: true, printDialog: true };
     },
   };
 

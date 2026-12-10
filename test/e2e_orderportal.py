@@ -73,8 +73,10 @@ def api(route):
     if re.match(r"^/projects/\d+/(total-reported-user-times|total-reported-Materials|project-economy)$", path): return ok({})
     if req.method == "POST" and path == "/projects/reported-user-materials":
         return ok({"Rows": [{"ActualMaterialId": 3001, "Name": "Kabel EKK 3G1,5", "ReportedQty": 10, "Price": 12, "UserId": ME, "ProjectId": 201}], "TotalCount": 1})
-    if req.method == "POST" and path in ("/projects/reported-user-times", "/project/project-invoices",
-                                         "/project/project-supplier-invoices", "/projects/list", "/customerInvoices-paging"):
+    if req.method == "POST" and path == "/project/project-supplier-invoices":
+        return ok({"Rows": [{"InvoiceId": 4401, "InvoiceNumber": "L-1001", "Name": "Exempel Grossist AB", "Amount": 1250,
+                             "InvoiceDate": d(mon), "SupplierInvoiceUrl": "https://lev.example.com/faktura/4401"}], "TotalCount": 1})
+    if req.method == "POST" and path in ("/projects/reported-user-times", "/project/project-invoices", "/projects/list", "/customerInvoices-paging"):
         return ok({"Rows": [], "TotalCount": 0, "CustomerInvoices": []})
     if req.method == "GET" and path in ("/workspace/summary", "/article-groups/articles"): return ok({})
     unexpected.append((req.method, path)); ok({})
@@ -127,6 +129,14 @@ with sync_playwright() as pw:
     check("orderdetalj: belopp från ordern när amounts är 0", "12" in op.inner_text("#detailAmount"), op.inner_text("#detailAmount"))
     check("orderdetalj: bara 'Lägg till tid' på tidfliken", op.is_visible("#btnDetailAddTime") and not op.is_visible("#btnDetailAddMaterial"))
     check("orderdetalj: HTML i API-text visas som text", op.locator("#detailInfo b").count() == 0 and "<b>" in op.inner_text("#detailInfo"), op.inner_text("#detailInfo").replace("\n", " ")[:120])
+    op.click("button[data-detail-tab=supplierInvoice]"); op.wait_for_timeout(400)
+    dialogs = []; op.on("dialog", lambda dl: (dialogs.append(dl.message), dl.dismiss()))
+    op.evaluate("() => { window.__flikar = []; chrome.tabs.create = async (o) => { window.__flikar.push(o.url); return {}; }; }")
+    op.click("#detailTbody tr[data-invoice-type=supplier] >> nth=0"); op.wait_for_timeout(500)
+    flikar = op.evaluate("window.__flikar")
+    check("lev.faktura med länk öppnas i ny flik", flikar == ["https://lev.example.com/faktura/4401"], str(flikar))
+    check("lev.faktura: inget felmeddelande, PDF-rutan stängd", not dialogs and op.evaluate("document.getElementById('modalPdfViewer').hidden"), str(dialogs))
+    op.click("button[data-detail-tab=time]"); op.wait_for_timeout(300)
     print("2) Tidrapportering (skrivning via OrderPortal-sidan)")
     r = op.evaluate("""() => window.api.time.create({datum:'%s', tidkod:'010', timeTypeId:5, category:'actual',
         projectNumber:'5001', antal:2.5, text:'Testrad'})""" % mon.isoformat())
