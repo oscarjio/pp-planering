@@ -28,6 +28,10 @@ WebSocket-servern lyssnar bara på 127.0.0.1, tar bara emot anslutningar från `
 4. Dubbelklicka `PP-MCP.mcpb` (eller dra in den i Claude Desktop, eller Inställningar → Tillägg → Avancerat → Installera tillägg), klicka **Installera** och klistra in token.
 5. Ha Projektportalen inloggad i en Chrome-flik. MCP-sidan visar **✓ Claude är ansluten**.
 
+![MCP-sidan i tillägget: hämta MCP-filen, skapa token, installera](../docs/screenshots/mcp-sidan.png)
+
+*Påhittad token på bilden.*
+
 **Claude Code / manuellt (Node 18+):** packa upp `PP-MCP-server-x.y.z.zip` från releasen, t.ex. till `C:\dev\pp-mcp`, och kör
 
 ```
@@ -65,6 +69,19 @@ Bygga själv: `scripts/build-mcpb.sh` → `dist/PP-MCP-x.y.z.mcpb`, `dist/PP-MCP
 - "Vilka leverantörsfakturor på order 4711 är inte vidarefakturerade?"
 - "Vad står i kommentarerna på serviceordern för Storgatan 5?"
 - "Vilka kundfakturor är förfallna?"
+
+### Exempel (påhittad data)
+
+> **Du:** Kunden ringer om faktura 10234 – vad är den för något?
+>
+> **Claude:** *(använder `kundfaktura`)* Faktura **10234** till **Exempel Fastigheter AB** är på **14 250 kr** inkl. moms,
+> daterad 20 november med förfallodag 20 december, och den är **betald**. Den gäller serviceorder **5101 Byte av armaturer
+> trapphus** (Exempelgatan 12) och består av:
+> - 17,5 h arbetstid (elinstallation, vecka 48)
+> - 8 st LED-armatur trapphus 18W och 8 st rörelsevakter
+> - 40 m kabel och kopplingsdosor
+>
+> Det finns 4 timmar till på ordern som inte är fakturerade än.
 
 ## Behörighet
 
