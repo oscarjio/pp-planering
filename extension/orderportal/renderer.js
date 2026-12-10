@@ -203,7 +203,8 @@
   // Hjälp: klassificera tidrad som arbetad timme eller tillägg
   const isWorkHour = (t) => {
     const id = Number(t.TimeTypeId || 0);
-    const name = String(t.TimeTypeName || '').trim();
+    // Tidkoder heter t.ex. "010 Arbetstid" – ta bort kodnumret före jämförelsen.
+    const name = String(t.TimeTypeName || '').trim().replace(/^\d+[\s.:-]*/, '');
     if (id === 0 && !name) return true;
     if (/^arbetstid/i.test(name)) return true;
     if (/^övertid/i.test(name)) return true;
@@ -1050,7 +1051,7 @@
           <td>${escH(pick(r, 'UserName', 'Name') || '')}</td>
           <td>${escH(pick(r, 'TaskName', 'ProjectTaskName') || '')}</td>
           <td>${escH(pick(r, 'TimeTypeName') || (r.TimeTypeId === 0 ? 'Arbetstid' : '') || '')}</td>
-          <td>${Number(pick(r, 'Quantity', 'Hours') || 0)}</td>
+          <td>${fmtAntal(pick(r, 'Quantity', 'Hours'))}</td>
           <td>${escH(pick(r, 'Comment', 'Text') || '')}</td>
         </tr>`).join('') || '<tr><td colspan="6" class="muted" style="padding:16px;">Inga tidrader</td></tr>';
     } else if (currentDetailTab === 'material') {
@@ -1062,7 +1063,7 @@
           <td>${escH(pick(r, 'UserName', 'ReporterName', 'ReportedByName', 'Name') || '')}</td>
           <td>${escH(pick(r, 'ArticleName', 'MaterialName', 'ProductName', 'Description', 'Name') || '')}</td>
           <td>${escH(pick(r, 'ArticleNumber', 'ArticleNr', 'ProductNumber', 'MaterialNumber') || '')}</td>
-          <td>${Number(pick(r, 'ReportedQty', 'Quantity', 'Qty', 'Amount') || 0)}</td>
+          <td>${fmtAntal(pick(r, 'ReportedQty', 'Quantity', 'Qty', 'Amount'))}</td>
           <td>${escH(pick(r, 'MaterialUnitCode', 'UnitCode', 'Unit') || '')}</td>
           <td>${fmtMoney(Number(pick(r, 'Price', 'UnitPrice', 'SalesPrice') || 0))}</td>
           <td style="text-align:center;">${matId ? `<button class="icon-btn mat-del" data-mat-id="${matId}" title="Ta bort" style="background:transparent;border:none;cursor:pointer;color:var(--danger,#ef4444);font-size:14px;">🗑</button>` : ''}</td>
@@ -1739,7 +1740,7 @@
           <div class="day">
             <div class="day-num${todayCls}">${dayNum}</div>
             <div class="day-hours">
-              <span class="${hoursChip}" title="Arbetade timmar (arbetstid + övertid)">${hours || 0}</span>
+              <span class="${hoursChip}" title="Arbetade timmar (arbetstid + övertid)">${fmtAntal(hours)}</span>
               ${tilläggChip}
             </div>
           </div>
@@ -1827,7 +1828,7 @@
         <td>${escH(t.order)}</td>
         <td>${escH(t.projekt)}</td>
         <td>${escH(t.text)}</td>
-        <td>${t.antal}</td>
+        <td>${fmtAntal(t.antal)}</td>
         <td><span class="status-pill ${statusClass}">${t.status}</span></td>
         <td></td>
       `;
@@ -2611,6 +2612,11 @@
   });
 
   // Utilities
+  // Antal med svenskt decimalkomma (7,5 i stället för 7.5).
+  function fmtAntal(v) {
+    const n = Number(v || 0);
+    return Number.isFinite(n) ? n.toLocaleString('sv-SE', { maximumFractionDigits: 2 }) : '';
+  }
   function fmtMoney(v) {
     if (v == null) return '';
     return new Intl.NumberFormat('sv-SE', { style: 'currency', currency: 'SEK', maximumFractionDigits: 0 }).format(v);

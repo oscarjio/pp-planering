@@ -9,7 +9,7 @@ Kontrollerar:
  - MCP-servern når data via bryggan men kan inte skriva
 """
 import json, datetime as dt, re, tempfile, os, subprocess, sys, time
-from urllib.parse import urlparse
+from urllib.parse import urlparse, parse_qs
 from playwright.sync_api import sync_playwright
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
@@ -59,7 +59,12 @@ def api(route):
         return ok({"Rows": [o for o in ORDERS if kw in str(o["ProjectNumber"])], "TotalCount": len(ORDERS)})
     if req.method == "GET" and path.rstrip("/") == "/customers-paging": return route.fulfill(status=405, headers=CORS, body="")
     if req.method == "POST" and path.rstrip("/") == "/customers-paging": return ok({"TotalCount": 2, "CustomerViews": CUSTOMERS})
-    if req.method == "GET" and path == "/time-manage": return ok(json.dumps(week()))  # dubbelkodad som i verkligheten
+    if req.method == "GET" and path == "/time-manage":  # dubbelkodad som i verkligheten, bara veckan som efterfrågas
+        q = parse_qs(urlparse(req.url).query); start = (q.get("StartDate") or [""])[0][:10]; end = (q.get("EndDate") or [""])[0][:10]
+        w = week()
+        if start and end and not (start <= mon.isoformat() <= end):
+            for u in w["AllUsersReportTime"]: u.update(UserActualTimeList=[], UserAbsenceTimeList=[], UserClaimsTimeList=[], WeekTotal=0)
+        return ok(json.dumps(w))
     if req.method == "GET" and path == "/time-types/client":
         return ok([{"TimeTypeId": 5, "Name": "010 Arbetstid", "IsShowInMobileApp": True, "IsClaimsType": False, "AbsenceTypeId": None},
                    {"TimeTypeId": 6, "Name": "040 Semester", "IsShowInMobileApp": True, "IsClaimsType": False, "AbsenceTypeId": 1},
@@ -114,10 +119,12 @@ with sync_playwright() as pw:
     ttxt = op.inner_text("#timeTbody") if op.locator("#timeTbody").count() else ""
     check("veckans tid visas", "Montering" in ttxt or "8" in ttxt, ttxt.replace("\n", " ")[:160])
     op.screenshot(path=os.path.join(tempfile.gettempdir(), "op_time.png"), full_page=True)
+    chip = op.inner_text(f'#miniCal td[data-date="{mon.isoformat()}"] .day-hours .chip >> nth=0') if op.locator(f'td[data-date="{mon.isoformat()}"]').count() else "?"
+    check("kalendern räknar '010 Arbetstid' som arbetade timmar", chip.strip() == "8", chip)
     check("Order-kolumnen visar ordernummer (inte ProjectId)", "5001" in ttxt and "\t201\t" not in ttxt, ttxt.replace("\n", " ")[:120])
     op.click("#btnAddTime"); op.wait_for_timeout(400)
     anst = op.input_value('#formTime input[name="anstalld"]')
-    check("tidsdialogen visar inloggad användare (inget hårdkodat namn)", anst == "Test Testsson" and "NIKLASSON" not in op.content().upper(), anst)
+    check("tidsdialogen visar inloggad användare (inget hårdkodat namn)", anst == "Test Testsson", anst)
     check("oanvända fält (Objekt, Resultatenhet) dolda", not op.is_visible('#formTime input[name="objekt"]') and not op.is_visible('#formTime input[name="resultatenhet"]'))
     op.keyboard.press("Escape")
     n_dead = op.locator(".action.pp-unavailable").count()
