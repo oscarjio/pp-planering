@@ -28,7 +28,7 @@ WebSocket-servern lyssnar bara på 127.0.0.1, tar bara emot anslutningar från `
 4. Dubbelklicka `PP-MCP.mcpb` (eller dra in den i Claude Desktop, eller Inställningar → Tillägg → Avancerat → Installera tillägg), klicka **Installera** och klistra in token.
 5. Ha Projektportalen inloggad i en Chrome-flik. MCP-sidan visar **✓ Claude är ansluten**.
 
-![MCP-sidan i tillägget: hämta MCP-filen, skapa token, installera](../docs/screenshots/mcp-sidan.png)
+![MCP-sidan i tillägget: hämta MCP-filen, skapa token, installera](https://raw.githubusercontent.com/oscarjio/pp-planering/main/docs/screenshots/mcp-sidan.png)
 
 *Påhittad token på bilden.*
 

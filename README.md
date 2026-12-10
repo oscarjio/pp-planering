@@ -36,6 +36,22 @@ Steg 2–4 behövs bara om du vill använda Claude. Uppdatera tillägget: packa 
 
 > **Testversion:** byggen som inte är släppta än finns som Actions-artefakt (`PP-Planering`) på pull requesten "v0.4.0 – klart för test".
 
+## Nytt i 0.4.0
+
+- **Claude Desktop med ett dubbelklick:** MCP-filen följer med tillägget (steg 2–4 ovan). Node behövs inte.
+- **OrderPortal-vyn städad:** tidsdialogen visar inloggad användare, tidslistan visar ordernummer, orderdetaljen visar rätt belopp och knappar, och funktioner som saknas i tillägget säger *Görs i Projektportalen*.
+- **Experimentellt (AV som standard):** byta datum på tidrad och ändra befintlig materialrad. Se [OrderPortal-vyn](#orderportal-vyn).
+
+### Testa
+
+1. Installera enligt stegen ovan (testbygget från pull requesten).
+2. **Planering:** Uppdatera, öppna ett kort, prova lista/sök/Exportera.
+3. **OrderPortal:** öppna en egen testorder. Lägg till 0,5 h tid, ändra antalet, ta bort raden. Lägg till och ta bort en materialrad. Kontrollera varje steg i Projektportalen.
+4. **Experimentellt** (valfritt): slå på under *Experimentellt* i menyn, flytta en provrad till ett annat datum och ändra antal på en egen materialrad. Kontrollera i Projektportalen och stäng av igen.
+5. **Claude:** fråga t.ex. "Vilka ordrar är klara att fakturera?". Be Claude ändra något – den ska svara att den bara kan läsa.
+
+Fel syns som röda rutor i vyn, i sidans konsol (högerklick → Granska → Console) och under PP Planering i `chrome://extensions`.
+
 ## Delarna
 
 1. **Planering** – långtidsplanering av bemanning (nedan).
