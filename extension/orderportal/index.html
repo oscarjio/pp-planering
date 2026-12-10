@@ -779,25 +779,6 @@
     </div>
   </div>
 
-  <!-- DIALOG: LÄGG TILL MATERIAL -->
-  <div class="modal" id="modalMaterial" hidden>
-    <div class="modal-backdrop" data-close="modalMaterial"></div>
-    <div class="modal-body">
-      <div class="modal-head"><h2>Lägg till material</h2><button class="icon-btn" data-close="modalMaterial">✕</button></div>
-      <form class="form-grid" id="formMaterial">
-        <div class="field"><label>Order / Projekt *</label><input type="text" name="projectId" required placeholder="ProjectId" readonly /></div>
-        <div class="field"><label>Artikelnummer</label><input type="text" name="articleNumber" /></div>
-        <div class="field full"><label>Benämning *</label><input type="text" name="benamning" required /></div>
-        <div class="field"><label>Antal *</label><input type="number" name="antal" step="0.01" required /></div>
-        <div class="field"><label>Enhet</label><select name="enhet"><option>st</option><option>m</option><option>kg</option><option>tim</option></select></div>
-        <div class="field"><label>Pris/enhet</label><input type="number" name="prisPerEnhet" step="0.01" /></div>
-        <div class="field"><label>Kostnad</label><input type="number" name="kostnad" step="0.01" /></div>
-        <div class="field"><label><input type="checkbox" name="debiterbar" checked /> Debiterbar</label></div>
-      </form>
-      <div class="modal-foot"><button class="action ghost" data-close="modalMaterial">AVBRYT</button><div class="spacer"></div><button class="action primary" id="btnSaveMaterial">SPARA</button></div>
-    </div>
-  </div>
-
   <!-- DIALOG: FAKTURA-PDF-VIEWER -->
   <div class="modal" id="modalPdfViewer" hidden>
     <div class="modal-backdrop" data-close="modalPdfViewer"></div>

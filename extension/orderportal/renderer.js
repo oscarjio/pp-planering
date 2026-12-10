@@ -2602,29 +2602,6 @@
     if (div) div.style.display = e.target.checked ? 'grid' : 'none';
   });
 
-  // Material – save handler
-  $('#btnSaveMaterial')?.addEventListener('click', async (e) => {
-    e.preventDefault();
-    const f = $('#formMaterial');
-    if (!f.reportValidity()) return;
-    const d = Object.fromEntries(new FormData(f));
-    const resp = await window.api?.materials?.create({
-      projectId: d.projectId,
-      articleNumber: d.articleNumber,
-      benamning: d.benamning,
-      antal: Number(d.antal),
-      enhet: d.enhet,
-      prisPerEnhet: Number(d.prisPerEnhet || 0),
-      kostnad: Number(d.kostnad || 0),
-      debiterbar: !!d.debiterbar
-    });
-    if (!resp?.ok) { alert('Kunde inte spara material: ' + (resp?.error || '?')); return; }
-    closeModal('modalMaterial');
-    f.reset();
-    // Om detail-vyn är öppen, ladda om material-tabben
-    if (typeof renderDetailTable === 'function') renderDetailTable();
-  });
-
   // Utilities
   function fmtMoney(v) {
     if (v == null) return '';
