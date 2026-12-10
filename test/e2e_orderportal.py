@@ -49,8 +49,11 @@ def api(route):
     log.append((req.method, path))
     def ok(x): route.fulfill(status=200, headers={**CORS, "Content-Type": "application/json"}, body=json.dumps(x))
     if req.method == "POST" and req.headers.get("x-csrf-token") != "TESTTOKEN": return route.fulfill(status=401, headers=CORS, body="")
+    if req.method in ("POST", "PUT") and req.headers.get("x-csrf-token") != "TESTTOKEN": return route.fulfill(status=401, headers=CORS, body="")
     if req.method == "POST" and path in ("/actual-times/multiple", "/materials", "/materials/remove-multiple"):
         writes.append({"_path": path, **body}); return ok({"Success": True})
+    if req.method == "PUT" and path == "/materials/multiple":
+        writes.append({"_path": path, "_method": "PUT", **body}); return ok({"Success": True})
     if req.method == "POST" and path == "/service-order/list":
         kw = str(body.get("Keyword") or "")
         return ok({"Rows": [o for o in ORDERS if kw in str(o["ProjectNumber"])], "TotalCount": len(ORDERS)})
@@ -175,6 +178,63 @@ with sync_playwright() as pw:
     n = len(writes)
     r = op.evaluate("() => window.api.serviceOrders.create({})")
     check("skapa order är avstängt", not r.get("ok") and len(writes) == n, r.get("error", ""))
+
+    print("2c) Experimentella skrivfunktioner (AV som standard)")
+    wk = "() => window.api.time.getWeek({startDate:'%s', endDate:'%s'})" % (mon.isoformat(), (mon + dt.timedelta(days=6)).isoformat())
+    check("experimentellt är AV som standard", sw.evaluate("chrome.storage.local.get('experimentalWrites').then(r => r.experimentalWrites)") in (None, False))
+    op.evaluate(wk); op.evaluate("() => window.api.materials.list(201)")
+    n = len(writes)
+    moved = (mon + dt.timedelta(days=3)).isoformat()
+    r = op.evaluate("() => window.api.time.update('a_7001', {Quantity:8, Timestamp:'%sT00:00:00'})" % moved)
+    check("AV: datumbyte nekas med hänvisning till inställningen", not r.get("ok") and "Experimentella" in r.get("error", "") and len(writes) == n, r.get("error", ""))
+    r = op.evaluate("() => window.api.materials.update(3001, {antal:5, prisPerEnhet:12})")
+    check("AV: ändra materialrad nekas", not r.get("ok") and len(writes) == n, r.get("error", ""))
+    sendw = """async (req) => { const [t] = await chrome.tabs.query({url:'https://new-app.projektportalen.se/*'});
+            return await chrome.tabs.sendMessage(t.id, {type:'pp-api-write', req}); }"""
+    move_body = {"ActualTimeRequests": [{"ActualTimeId": 0, "ProjectId": 201, "ProjectTaskId": 9001, "TimeTypeId": 5, "Quantity": 8}],
+                 "DeletedActualTimeIds": [7001], "UserId": ME, "Timestamp": moved}
+    r = op.evaluate(sendw, {"method": "POST", "path": "/actual-times/multiple", "body": move_body})
+    check("AV: content.js nekar ta bort + skapa i samma anrop", not r.get("ok") and len(writes) == n, r.get("error", ""))
+    put_body = {"ProjectId": 201, "ProjectTaskId": 9001, "TaskType": 1, "UserId": ME, "DeleteActualMaterialIds": [],
+                "ActualAndExpectedMaterialRequests": [{"ActualMaterialId": 3001, "ReportQty": 5, "Price": 12}]}
+    r = op.evaluate(sendw, {"method": "PUT", "path": "/materials/multiple", "body": put_body})
+    check("AV: content.js nekar PUT materials/multiple", not r.get("ok") and len(writes) == n, r.get("error", ""))
+
+    op.evaluate("() => window.api.settings.setExperimental(true)")
+    op.evaluate(wk)
+    r = op.evaluate("() => window.api.time.update('a_7001', {Quantity:7, Comment:'Flyttad', Timestamp:'%sT00:00:00'})" % moved)
+    w = writes[-1] if r.get("ok") else {}
+    a = (w.get("ActualTimeRequests") or [{}])[0]
+    check("PÅ: datumbyte = ta bort 7001 + ny rad på nytt datum, moment/tidkod bevarade",
+          r.get("ok") and w.get("DeletedActualTimeIds") == [7001] and w.get("Timestamp") == moved and a.get("ActualTimeId") == 0
+          and a.get("ProjectTaskId") == 9001 and a.get("TimeTypeId") == 5 and a.get("ProjectId") == 201 and a.get("Quantity") == 7, json.dumps(w)[:220] + r.get("error", ""))
+    r = op.evaluate("() => window.api.time.update('UserAbsenceTimeList_8001', {Quantity:8, Timestamp:'%sT00:00:00'})" % moved)
+    check("PÅ: frånvaro kan inte flyttas", not r.get("ok"), r.get("error", ""))
+    n = len(writes)
+    r = op.evaluate(sendw, {"method": "POST", "path": "/actual-times/multiple", "body": {**move_body, "DeletedActualTimeIds": [7001, 7002]}})
+    check("PÅ: datumbyte med flera rader nekas", not r.get("ok") and len(writes) == n, r.get("error", ""))
+    r = op.evaluate(sendw, {"method": "POST", "path": "/actual-times/multiple", "body": {**move_body, "UserId": 2}})
+    check("PÅ: datumbyte i annans namn nekas", not r.get("ok") and len(writes) == n, r.get("error", ""))
+    r = op.evaluate("() => window.api.materials.update(3001, {antal:5, prisPerEnhet:12})")
+    w = writes[-1] if r.get("ok") else {}
+    m = (w.get("ActualAndExpectedMaterialRequests") or [{}])[0]
+    check("PÅ: ändra material = PUT materials/multiple med ActualMaterialId, antal och eget namn",
+          r.get("ok") and w.get("_method") == "PUT" and w.get("UserId") == ME and w.get("ProjectId") == 201 and m.get("ActualMaterialId") == 3001
+          and m.get("ReportQty") == 5 and m.get("Price") == 12 and m.get("Name") == "Kabel EKK 3G1,5", json.dumps(w)[:220] + r.get("error", ""))
+    n = len(writes)
+    r = op.evaluate("() => window.api.materials.update(99999, {antal:5})")
+    check("PÅ: okänd materialrad nekas", not r.get("ok") and len(writes) == n, r.get("error", ""))
+    r = op.evaluate(sendw, {"method": "PUT", "path": "/materials/multiple", "body": {**put_body, "UserId": 2}})
+    check("PÅ: materialändring i annans namn nekas", not r.get("ok") and len(writes) == n, r.get("error", ""))
+    r = op.evaluate(sendw, {"method": "PUT", "path": "/materials/multiple", "body": {**put_body, "ActualAndExpectedMaterialRequests": [{"ActualMaterialId": 3001, "ReportQty": 5, "UserId": 2}]}})
+    check("PÅ: okänt fält i materialrad nekas", not r.get("ok") and len(writes) == n, r.get("error", ""))
+    r = sw.evaluate(sendw, {"method": "PUT", "path": "/materials/multiple", "body": put_body})
+    check("PÅ: service worker (MCP-väg) kan fortfarande inte skriva", not r.get("ok") and len(writes) == n, r.get("error", ""))
+    r = op.evaluate("""async () => { const [t] = await chrome.tabs.query({url:'https://new-app.projektportalen.se/*'});
+            return await chrome.tabs.sendMessage(t.id, {type:'pp-api', req:{method:'PUT', path:'/materials/multiple', body:{}}}); }""")
+    check("PÅ: läskanalen släpper inte PUT", not r.get("ok") and len(writes) == n, r.get("error", ""))
+    check("inställningen syns i menyn", op.inner_text("#ppExpLink") == "Experimentellt: PÅ" or op.evaluate("document.getElementById('ppExpLink') !== null"))
+    op.evaluate("() => window.api.settings.setExperimental(false)")
 
     print("3) Skrivskydd från andra vägar")
     dash = ctx.new_page(); dash.goto(f"chrome-extension://{ext}/dashboard.html"); dash.wait_for_timeout(500)

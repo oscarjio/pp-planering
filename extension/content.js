@@ -5,6 +5,8 @@
 // - 'pp-api'       : endast LÄSANDE anrop i PPAllow.checkRead. Används av planeringen, OrderPortal-vyn och MCP-bryggan.
 // - 'pp-api-write' : endast tid (actual-times/multiple) och material (materials, materials/remove-multiple),
 //                    endast från tilläggets OrderPortal-sida och endast i den inloggade användarens namn.
+//                    Experimentella skrivvägar (datumbyte på tidrad, PUT materials/multiple) tillåts bara när
+//                    chrome.storage.local.experimentalWrites === true (avstängt som standard).
 (() => {
   const prev = window.__ppPlanering;
   if (prev && prev.alive()) return;
@@ -20,12 +22,16 @@
   async function call({ method = 'GET', path, query, body }, { write = false } = {}) {
     method = String(method).toUpperCase();
     if (!Allow) throw new Error('allowlist saknas – ladda om tillägget');
-    const deny = write ? Allow.checkWrite(method, path) : Allow.checkRead(method, path);
+    let experimental = false;
+    if (write) {
+      try { experimental = (await chrome.storage.local.get('experimentalWrites')).experimentalWrites === true; } catch { experimental = false; }
+    }
+    const deny = write ? Allow.checkWrite(method, path, { experimental }) : Allow.checkRead(method, path);
     if (deny) throw new Error(`Blockerat av skrivskyddet: ${deny}`);
     const s = session();
     const lu = (s && s.loginUser) || {};
     if (write) {
-      const bad = Allow.checkWriteBody(path, body, lu.userId);
+      const bad = Allow.checkWriteBody(path, body, lu.userId, { experimental });
       if (bad) throw new Error(`Skrivningen nekades: ${bad}`);
     }
     const url = new URL(API + String(path).replace(/^\/+/, ''));
@@ -38,14 +44,15 @@
       }
     }
     const headers = { Accept: 'application/json', languageId: '1', 'client-timezone-offset': String(-new Date().getTimezoneOffset()) };
-    if (method === 'POST') {
+    const hasBody = method === 'POST' || (write && method === 'PUT');
+    if (hasBody) {
       if (!s || !s.csrfToken) throw new Error('Ingen inloggad session hittades i Projektportalen.');
       headers['Content-Type'] = 'application/json';
       headers['X-CSRF-Token'] = s.csrfToken;
     }
     const res = await fetch(url.toString(), {
       method, credentials: 'include', headers,
-      body: method === 'POST' ? JSON.stringify(body || {}) : undefined,
+      body: hasBody ? JSON.stringify(body || {}) : undefined,
     });
     const text = await res.text();
     if (!res.ok) {

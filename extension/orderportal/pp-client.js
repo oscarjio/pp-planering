@@ -77,7 +77,7 @@ class ProjektportalenClient {
   async _request(method, path, { body, query } = {}) {
     method = String(method).toUpperCase();
     const p = String(path).replace(/\/+$/, '');
-    const write = method !== 'GET' && /^\/?(actual-times\/multiple|materials|materials\/remove-multiple)$/.test(p);
+    const write = method !== 'GET' && /^\/?(actual-times\/multiple|materials|materials\/remove-multiple|materials\/multiple)$/.test(p);
     try {
       return await this._transport({ method, path, query, body, write });
     } catch (e) {

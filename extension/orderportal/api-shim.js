@@ -131,6 +131,11 @@
     UserId: user.UserId, Timestamp: date,
   });
   const postTime = (body) => client._request('POST', '/actual-times/multiple', { body });
+  // "Experimentella skrivfunktioner" (avstängt som standard). Kontrolleras även i content.js/allowlist.js.
+  async function experimental() {
+    try { return (await chrome.storage.local.get('experimentalWrites')).experimentalWrites === true; } catch { return false; }
+  }
+  const EXP_HINT = 'Slå på "Experimentella skrivfunktioner" i OrderPortal-menyn för att göra det här i tillägget, eller gör det i Projektportalen.';
   const num = (v, d = 0) => { const n = Number(String(v ?? '').replace(',', '.')); return Number.isFinite(n) ? n : d; };
 
   let timeTypesCache = null;
@@ -205,10 +210,26 @@
   async function updateTime(id, patch) {
     const t = lookup(id);
     const newDate = String(patch.Timestamp || patch.datum || t.date).slice(0, 10);
-    if (newDate !== t.date) throw new Error('Datum kan inte ändras på en befintlig rad – ta bort raden och lägg in den på nytt.');
     const o = t.raw;
     const q = num(patch.Quantity ?? patch.antal ?? o.Quantity);
     const comment = patch.Comment ?? patch.text ?? o.Comment ?? '';
+    if (newDate !== t.date) {
+      // D1 (experimentellt): flytta raden = ta bort originalet och skapa en kopia på nya datumet i samma anrop.
+      if (!(await experimental())) throw new Error('Datum kan inte ändras på en befintlig rad – ta bort raden och lägg in den på nytt. ' + EXP_HINT);
+      if (t.kind !== 'actual') throw new Error('Bara arbetstid kan flyttas till ett annat datum. Ta bort raden och lägg in den på nytt.');
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(newDate)) throw new Error('Ogiltigt datum.');
+      if (!(q > 0 && q <= 24)) throw new Error('Antal timmar måste vara 0–24.');
+      const body = emptyBatch(newDate);
+      body.DeletedActualTimeIds.push(t.id);
+      body.ActualTimeRequests.push({
+        ActualTimeId: 0, ProjectId: o.ProjectId, ProjectTaskId: o.ProjectTaskId || 0,
+        TimeTypeId: o.TimeTypeId ?? 0, DeviationId: o.DeviationId || 0,
+        Billable: o.Billable ?? o.IsInvoice ?? true, InvoiceAble: o.InvoiceAble ?? true, Quantity: q,
+        InvoiceQuantity: (o.InvoiceQuantity == null || num(o.InvoiceQuantity) === num(o.Quantity)) ? q : o.InvoiceQuantity,
+        Comment: comment,
+      });
+      return postTime(body);
+    }
     const body = emptyBatch(t.date);
     if (t.kind === 'actual') {
       body.ActualTimeRequests.push({
@@ -235,14 +256,63 @@
 
   // ---------------------------------------------------------------- material
   const materialIds = new Set(); // id:n från senast hämtade materiallistor (borttagning kräver träff här)
-  function indexMaterials(data) {
+  const materialRows = new Map(); // id -> { raw, projectId } för ändring (experimentellt)
+  function indexMaterials(data, pid) {
     const rows = Array.isArray(data) ? data : (data && (data.rows || data.Rows || data.Items || data.Data)) || [];
-    for (const r of rows) if (r && r.ActualMaterialId) materialIds.add(Number(r.ActualMaterialId));
+    for (const r of rows) if (r && r.ActualMaterialId) {
+      materialIds.add(Number(r.ActualMaterialId));
+      materialRows.set(Number(r.ActualMaterialId), { raw: r, projectId: Number(r.ProjectId || pid) || 0 });
+    }
   }
   async function deleteMaterial(id) {
     const ids = (Array.isArray(id) ? id : [id]).map((x) => Number(String(x).replace(/\D+/g, '')));
     if (!ids.length || ids.some((x) => !materialIds.has(x))) throw new Error('Hittade inte materialraden – ladda om ordern och försök igen.');
     return client.deleteOrderMaterial(ids);
+  }
+  // D2 (experimentellt): ändra antal/pris/kommentar på befintlig materialrad via PUT materials/multiple.
+  // Raden byggs från originalet så att artikel, enhet och moment följer med.
+  async function updateMaterial(id, patch = {}) {
+    if (!(await experimental())) throw new Error('Befintliga materialrader ändras i Projektportalen (eller ta bort och lägg till på nytt här). ' + EXP_HINT);
+    const mid = Number(String(id).replace(/\D+/g, ''));
+    const hit = materialRows.get(mid);
+    if (!hit) throw new Error('Hittade inte materialraden – ladda om ordern och försök igen.');
+    const o = hit.raw;
+    const pick = (...k) => { for (const x of k) if (o[x] != null && o[x] !== '') return o[x]; return undefined; };
+    const q = num(patch.antal ?? patch.ReportQty ?? pick('ReportedQty', 'ReportQty', 'Quantity'));
+    if (!(q > 0 && q < 100000)) throw new Error('Ange ett antal större än 0.');
+    const price = num(patch.prisPerEnhet ?? patch.Price ?? pick('Price', 'UnitPrice', 'SalesPrice'));
+    const oldQ = num(pick('ReportedQty', 'ReportQty', 'Quantity'));
+    const oldInv = pick('ReportInvoiceQty', 'InvoiceQty');
+    let taskId = Number(pick('ProjectTaskId')) || 0;
+    let taskType = Number(pick('TaskType')) || 0;
+    if (!taskId) {
+      const tasks = await client._request('GET', `/${encodeURIComponent(hit.projectId)}/tasks-deviations/materials`);
+      const t = Array.isArray(tasks) ? tasks[0] : null;
+      taskId = Number(t && t.ProjectTaskId) || 0; taskType = Number(t && t.TaskType) || taskType;
+    }
+    const row = {
+      ActualMaterialId: mid,
+      Name: String(pick('ArticleName', 'MaterialName', 'Name') || ''),
+      ArticleId: Number(pick('ArticleId')) || 0,
+      ArticleNumber: String(pick('ArticleNumber') || ''),
+      MaterialUnitId: Number(pick('MaterialUnitId', 'UnitId')) || 0,
+      ReportQty: q,
+      ReportInvoiceQty: (oldInv == null || num(oldInv) === oldQ) ? q : num(oldInv),
+      BudgetQty: num(pick('BudgetQty')),
+      Price: price,
+      Total: Math.round(q * price * 100) / 100,
+      CostPrice: num(pick('CostPrice')),
+      GrossPrice: num(pick('GrossPrice')),
+      PurchasePrice: num(pick('PurchasePrice')),
+      Discount: num(pick('Discount')),
+      InvoiceAble: pick('InvoiceAble') ?? true,
+      WholeSaleId: Number(pick('WholeSaleId')) || 0,
+      Comment: String(patch.Comment ?? patch.kommentar ?? pick('Comment') ?? ''),
+      CreateDate: String(pick('CreateDate', 'Timestamp', 'ReportDate') || new Date().toISOString()),
+    };
+    const body = { ProjectId: hit.projectId, ProjectTaskId: taskId, TaskType: taskType, UserId: user.UserId,
+      DeleteActualMaterialIds: [], ActualAndExpectedMaterialRequests: [row] };
+    return client._request('PUT', '/materials/multiple', { body });
   }
 
   const wrap = (fn) => async (...args) => {
@@ -277,9 +347,9 @@
       delete: wrap((id) => deleteTime(id)),
     },
     materials: {
-      list: wrap(async (pid, opts) => { const d = await client.getOrderMaterials(pid, opts || {}); indexMaterials(d); return d; }),
+      list: wrap(async (pid, opts) => { const d = await client.getOrderMaterials(pid, opts || {}); indexMaterials(d, pid); return d; }),
       create: wrap((args) => client.addOrderMaterial({ ...args, userId: user.UserId })),
-      update: async () => ({ ok: false, error: 'Befintliga materialrader ändras i Projektportalen (ta bort och lägg till på nytt här).' }),
+      update: wrap((id, patch) => updateMaterial(id, patch)),
       delete: wrap((id) => deleteMaterial(id)),
     },
     articles: {
@@ -299,6 +369,10 @@
       },
     },
     dashboard: { counters: wrap(async () => ({})) },
+    settings: {
+      experimental: async () => experimental(),
+      setExperimental: async (on) => { await chrome.storage.local.set({ experimentalWrites: on === true }); return { ok: true }; },
+    },
 
     // PDF-export av order: öppna utskriftsvy (välj "Spara som PDF").
     printOrderPdf: async ({ html }) => {

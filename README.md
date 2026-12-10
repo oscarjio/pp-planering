@@ -105,7 +105,8 @@ Samma gränssnitt och arbetssätt som OrderPortal-appen, men mot nya Projektport
 - **Order**: lista med filter, sortering och detaljvy med tidrader, material, kund- och leverantörsfakturor.
 - **Tidsregistrering**: veckokalender, alla tidkoder (arbetstid, tillägg, frånvaro, ersättning). Lägg till, ändra antal/kommentar och ta bort.
 - **Material**: lägg till via artikelsök/snabbval med pris från orderns prislista, och ta bort rader.
-- Kan inte: skapa eller ändra order och kunder, ändra datum på befintlig tidrad (ta bort och lägg in ny), ändra befintliga materialrader (ta bort och lägg till), visa faktura-PDF inne i vyn.
+- Kan inte: skapa eller ändra order och kunder, eller visa faktura-PDF inne i vyn.
+- **Experimentellt (AV som standard):** under **Experimentellt** längst ner i menyn kan du slå på *byta datum på en tidrad* (arbetstid) och *ändra antal och pris på en befintlig materialrad* (dubbelklicka raden på materialfliken). Formaten är tagna ur Projektportalens egen kod men bara testade mot ett simulerat API, så kontrollera resultatet i Projektportalen. När inställningen är av gör du som tidigare: ta bort raden och lägg in den på nytt.
 - Knappar från original-OrderPortal som inte finns i tillägget är nedtonade och visar **Görs i Projektportalen** vid klick.
 
 *Skärmbilderna visar påhittad testdata.*
@@ -127,6 +128,7 @@ All trafik går via `content.js` i Projektportalen-fliken, med din befintliga se
 
 - **Läskanalen** (planering, OrderPortal-vyn, MCP-bryggan): endast `GET` och några `POST` som bara läser listor.
 - **Skrivkanalen**: endast `actual-times/multiple` (tid), `materials` (lägg till material) och `materials/remove-multiple` (ta bort material). Den tar bara emot anrop från tilläggets egen OrderPortal-sida. Bodyn kontrolleras: alltid ditt eget användar-id, rimliga antal och inga okända fält.
+- **Experimentella skrivvägar** (datumbyte på tidrad = ta bort + skapa i samma anrop, `PUT materials/multiple`) släpps bara igenom av `content.js` när inställningen *Experimentella skrivfunktioner* är på. Den är avstängd som standard och gäller bara den webbläsaren. Samma body-kontroller gäller (eget användar-id, kända fält, rimliga värden, exakt en rad vid datumbyte).
 - **MCP-bryggan** kan bara använda läskanalen. MCP-servern har dessutom en egen spärr och filtrerar bort personnummer innan något når Claude.
 - Ändra/ta bort utgår alltid från originalraden som hämtats (moment, tidkod och projekt följer med). Ordernummer måste matcha exakt en order, annars avbryts sparningen.
 
