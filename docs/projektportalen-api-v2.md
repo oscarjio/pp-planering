@@ -181,3 +181,67 @@ Material (dialogen på en order):
 - Rad-id skickades som `Number('a_123')` = `NaN` vid ändra/ta bort → nu tolkas id:t och originalraden slås upp.
 - Ändra tid skickade bara antal/kommentar → moment och tidkod nollställdes. Nu byggs raden från originalet.
 - Okänt ordernummer skickades vidare som projekt-id → nu krävs exakt träff.
+
+## 11. KMA, dokument, arbetsplats, PDF och moment – kartlagt 2026-12-10 (bara läsning)
+
+Källa: appens JS-paket (tjänsteklasserna) + GET-anrop mot egna serviceordrar och projekt. Alla nedan gav **200** och är bara läsande. Skrivande anrop i samma namnrymd listas sist och får **aldrig** in i läs-allowlisten.
+
+### Egenkontroller (`kma/checklist`)
+| Metod | Sökväg | Svar |
+|---|---|---|
+| GET | `/projects/{id}/checklist/summery` | `{TotalCount, DoneCount, NotDoneCount, NotRelevantCount, ControlledCount}` (stavfelet "summery" finns i API:et) |
+| GET | `/projects/{id}/checklists/first-level` | `{ProjectId, ProjectNumber, ProjectTypeId, SupplierId, Checklists[]}` |
+| GET | `/projects/checklists/{id}` | Hela trädet (array), lång timeout i appen |
+| GET | `/projects/checklists/{checklistId}/first-level-children` | Barn till en nod |
+| GET | `/checklists/{checklistId}` | Egenkontroll med loggar (svar/signering) |
+| GET | `/projects/checklist-logs/{logId}/details` | Detalj för en logg |
+| GET | `/checklists/{checklistId}/drawings` | Ritningar kopplade till egenkontrollen |
+
+### Protokoll (`kma/survey`, nya `kma/protocols` bakom funktionsflagga)
+| Metod | Sökväg | Svar |
+|---|---|---|
+| GET | `/{id}/survey-templates` | `[{Id, ClientSurveyTemplateId, Name, Number, HasDone, Precondition, IsGasProtocol, LastUpdate, LastUpdateTime, PrintDateString, CreateUser, UserId, Equipments[]}]` |
+| GET | `/projects/{id}/protocols/occurrences`, `/protocols/{pid}/history`, `/protocol-rounds/{rid}`, `/protocol-rounds/{rid}/history`, `/protocol-rounds/{rid}/answer-history`, `/protocol-rounds/{rid}/original-pdf` | Nya protokollmodulen. Inte provad live (flaggan verkar avstängd för kontot). |
+
+### Dagbok (`kma/diary`)
+| Metod | Sökväg | Svar |
+|---|---|---|
+| GET | `/projects/diary-date/{id}` | Datum med poster (array) |
+| GET | `/projects/diary?ProjectId={id}&Date=YYYY-MM-DD` | Poster för en dag |
+| GET | `/projects/diary-dates/{id}` | Datum för attest |
+
+### Dokument
+| Metod | Sökväg | Svar |
+|---|---|---|
+| GET | `/projectdocuments-groupby-category/{id}` | 9 kategorier: `{BinaryObjectCategoryId, BinaryObjectCategoryCode, BinaryObjectCategoryValue, HasValue, DeletAble, ProjectDocuments[], ProjectImages[]}` |
+| GET | `/projectdocuments/category-groupby-date/{id}/{categoryId}` | En kategori per datum |
+
+Filhanteraren (`serviceOrderDocuments/file-manager`) går mot en **separat värd** (`new-api-file…`) med egen filtoken och POST `files/file-operations/{klientnr}` (Syncfusion, action i body). Den tas **inte** med i tillägget: annan värd, annan token, och samma POST används för skrivning.
+
+### Arbetsplats (`property`)
+| Metod | Sökväg | Svar |
+|---|---|---|
+| GET | `/service-orders/property/{id}` | `{PropertyId, PropertyDesignation, Address1, Address2, ZipCode, City, ApartmentNumber, Customer, CustomerId, ContactPersonName, ContactPersonPhone, OperatorName, Notes, Latitude, Longitude, PropertyImages[], EntranceCode, KeyLocation, KeyNumber …}` |
+
+⚠️ **`EntranceCode`, `KeyLocation` och `KeyNumber` är portkod och nyckeluppgifter** – ska filtreras bort i MCP (och visas bara i OrderPortal-vyn för inloggad användare, om alls).
+
+### Moment, ÄTA, avvikelser och kommentarer
+| Metod | Sökväg | Svar |
+|---|---|---|
+| GET | `/projects/project-overview/tasks-users/{id}` | `ProjectTasks[]` med `ProjectTaskId, Name, BudgetHours, IsExwork, CostTotal, PriceTotal, TG, ReportTimeAble …` |
+| GET | `/{id}/tasks-deviations/materials` | Moment och avvikelser med `TaskType`, `Status`, `Materials[]` |
+| GET | `/project-tasks/exworks/project/{id}` | ÄTA på projektet |
+| GET | `/deviations/{id}/comments/pagination/{size}/{page}` | Kommentarer på avvikelse |
+| GET | `/service-orders/{id}/comments/pagination/{size}/{page}` | **Fungerar även för typ 1-projekt** (svarar på öppen fråga 6) |
+
+### Faktura-PDF
+| Metod | Sökväg | Svar |
+|---|---|---|
+| GET | `/customer-invoices/{id}/pdf` | 200, **JSON-sträng med base64-PDF** (börjar `JVBERi0`). Valfria parametrar `asIssued=true`, `applySupplierInvoicePdfSelection`, `includedSupplierInvoicePdfIds`. Bara läsning. |
+| POST | `/supplierinvoices/pdf` | Sammanslagen lev.faktura-PDF – POST, inte provad. Lev.fakturor med `SupplierInvoiceUrl` öppnas direkt (redan i tillägget). |
+
+### Leverantörsfakturor globalt
+`POST /project/project-supplier-invoices` (paging, `getProjectSupplierInvoicesPaging`) är finansvyns globala lista. Inte provad live (POST som inte tidigare är känd som läsande). `POST /customer-invoices/material-supplier-invoices` kopplar material ↔ lev.faktura.
+
+### Skrivande i samma namnrymder – aldrig i läslistan
+`POST/PUT /checklists/logs`, `DELETE /projects/{id}/checklists/{cid}/logs/{lid}`, `POST/PUT /projects/diaries`, `DELETE /projects/{id}/diaries/{did}/images/{iid}`, `POST/PUT/DELETE /projectdocuments…`, `POST /file/*`, `POST/PUT /customers/properties`, alla `protocols/*` med POST/PUT/DELETE, `PUT /projects/supplier-invoices/*`.
