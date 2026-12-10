@@ -169,7 +169,8 @@
     $('#chips').innerHTML = FILTERS.map(([k, label, color]) => {
       const n = state.results.filter((r) => matchFilter(r, k)).length;
       if (!n && !['all', 'red', 'orange', 'ok'].includes(k) && state.filter !== k) return '';
-      return `<button class="chip${state.filter === k ? ' on' : ''}" data-filter="${k}">${color ? `<span class="dot" style="background:${color}"></span>` : ''}${label} <span class="n">${n}</span></button>`;
+      const tip = k === 'ok' ? ' title="I fas räknar även med projekt som ligger före plan"' : '';
+      return `<button class="chip${state.filter === k ? ' on' : ''}" data-filter="${k}"${tip}>${color ? `<span class="dot" style="background:${color}"></span>` : ''}${label} <span class="n">${n}</span></button>`;
     }).join('');
   }
 

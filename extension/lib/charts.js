@@ -19,11 +19,25 @@
     return steps.find((s) => n <= s + 1e-9) * p;
   }
 
+  /** Jämna axelsteg: n steg med "snällt" stegvärde (1, 2, 2,5, 5 × 10^k) så att n·steg ≥ v. */
+  function niceScale(v, n) {
+    if (!(v > 0)) return { max: n, step: 1 };
+    const raw = v / n;
+    const p = Math.pow(10, Math.floor(Math.log10(raw)));
+    const step = [1, 2, 2.5, 5, 10].find((s) => raw <= s * p + 1e-9) * p;
+    return { max: step * n, step };
+  }
+
   const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const fmt0 = (x) => Math.round(x).toLocaleString('sv-SE');
   const fmt1 = (x) => (Math.round(x * 10) / 10).toLocaleString('sv-SE');
   const dShort = (d) => d.toLocaleDateString('sv-SE', { day: 'numeric', month: 'short' });
-  const dMonth = (d) => d.toLocaleDateString('sv-SE', { month: 'short', year: '2-digit' }).replace('.', '');
+  // Månadsetikett: "nov", med helt årtal på första etiketten och i januari ("jan 2027") så att
+  // "nov 26" inte kan läsas som 26 november.
+  const dMonth = (d, withYear) => {
+    const m = d.toLocaleDateString('sv-SE', { month: 'short' }).replace('.', '');
+    return withYear || d.getMonth() === 0 ? `${m} ${d.getFullYear()}` : m;
+  };
   const dFull = (d) => d.toLocaleDateString('sv-SE', { day: 'numeric', month: 'short', year: 'numeric' });
 
   // ---------- Tooltip ----------
@@ -145,10 +159,10 @@
       svg.append(el('text', { x: L - 8, y: y(v) + 4, 'text-anchor': 'end' }, fmt0(v)));
     }
     svg.append(el('text', { x: 6, y: T - 14 }, 'timmar'));
-    for (const m of monthTicks(r.start, new Date(tMax))) {
+    monthTicks(r.start, new Date(tMax)).forEach((m, i) => {
       svg.append(el('line', { x1: x(m), x2: x(m), y1: T + ih, y2: T + ih + 4, stroke: cssVar('--muted') }));
-      svg.append(el('text', { x: x(m), y: H - 12, 'text-anchor': 'middle' }, dMonth(m)));
-    }
+      svg.append(el('text', { x: x(m), y: H - 12, 'text-anchor': 'middle' }, dMonth(m, i === 0)));
+    });
 
     // Budget
     svg.append(el('line', { x1: L, x2: W - R, y1: y(r.budget), y2: y(r.budget), stroke: cssVar('--muted'), 'stroke-dasharray': '2 4', opacity: 0.8 }));
@@ -189,7 +203,12 @@
       svg.append(el('line', { x1: x(tTc), y1: y(r.actual), x2: x(tF), y2: y(hF), stroke: cssVar('--fc'), 'stroke-width': 2.5, 'stroke-dasharray': '7 5', 'stroke-linecap': 'round' }));
       if (r.forecastEnd && r.forecastEnd.getTime() <= tMax) {
         svg.append(el('circle', { cx: x(tF), cy: y(hF), r: 4, fill: '#fff', stroke: cssVar('--fc'), 'stroke-width': 2 }));
-        svg.append(el('text', { x: x(tF) - 8, y: y(hF) - 10, 'text-anchor': 'end', style: `fill:${cssVar('--fc')};font-weight:650` }, `Prognos klar ${dShort(r.forecastEnd)}`));
+        // Etiketten för utfört ("383 h") sitter till höger om dagens punkt; om prognospunkten ligger
+        // nära den lyfts prognosetiketten ovanför så att texterna inte krockar.
+        const ax0 = x(tTc), ay0 = y(r.actual);
+        const near = Math.abs(x(tF) - ax0) < 170 && Math.abs(y(hF) - ay0) < 30;
+        const fy = near ? Math.min(y(hF), ay0) - 30 : y(hF) - 10;
+        svg.append(el('text', { x: x(tF) - 8, y: Math.max(T + 12, fy), 'text-anchor': 'end', style: `fill:${cssVar('--fc')};font-weight:650` }, `Prognos klar ${dShort(r.forecastEnd)}`));
       }
     }
 
@@ -255,13 +274,14 @@
     if (!weeks.length) { container.innerHTML = '<div class="nohist">Inga veckor att visa.</div>'; return; }
     const W = 860, H = 196, L = 56, R = 20, T = 26, B = 28;
     const tT = today.getTime();
-    const maxV = niceMax(Math.max(...weeks.map((w) => w.hours), r.plannedRate || 0, isFinite(r.neededRate) ? r.neededRate : 0, 1) * 1.12);
+    const scale = niceScale(Math.max(...weeks.map((w) => w.hours), r.plannedRate || 0, isFinite(r.neededRate) ? r.neededRate : 0, 1) * 1.08, 4);
+    const maxV = scale.max;
     const iw = W - L - R, ih = H - T - B;
     const slot = iw / weeks.length, bw = Math.max(1.5, slot * 0.72);
     const y = (v) => T + ih - (Math.min(v, maxV) / maxV) * ih;
     const svg = el('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': 'Timmar per vecka' });
-    for (let k = 0; k <= 3; k++) {
-      const v = (maxV / 3) * k;
+    for (let k = 0; k <= 4; k++) {
+      const v = scale.step * k;
       svg.append(el('line', { x1: L, x2: W - R, y1: y(v), y2: y(v), stroke: cssVar('--line') }));
       svg.append(el('text', { x: L - 8, y: y(v) + 4, 'text-anchor': 'end' }, fmt0(v)));
     }
@@ -278,7 +298,7 @@
       }
       const m = w.weekStart.getMonth();
       if (m !== lastMonth) {
-        if (labels++ % every === 0 && cx - lastX > 44) { svg.append(el('text', { x: cx, y: H - 10, 'text-anchor': 'middle' }, dMonth(w.weekStart))); lastX = cx; }
+        if (labels++ % every === 0 && cx - lastX > 44) { svg.append(el('text', { x: cx, y: H - 10, 'text-anchor': 'middle' }, dMonth(w.weekStart, lastX < 0))); lastX = cx; }
         lastMonth = m;
       }
     });
