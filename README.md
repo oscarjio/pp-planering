@@ -145,7 +145,7 @@ All trafik går via `content.js` i Projektportalen-fliken, med din befintliga se
 - **Läskanalen** (planering, OrderPortal-vyn, MCP-bryggan): endast `GET` och några `POST` som bara läser listor.
 - **Skrivkanalen**: endast `actual-times/multiple` (tid), `materials` (lägg till material) och `materials/remove-multiple` (ta bort material). Den tar bara emot anrop från tilläggets egen OrderPortal-sida. Bodyn kontrolleras: alltid ditt eget användar-id, rimliga antal och inga okända fält.
 - **Experimentella skrivvägar** (datumbyte på tidrad = ta bort + skapa i samma anrop, `PUT materials/multiple`) släpps bara igenom av `content.js` när inställningen *Experimentella skrivfunktioner* är på. Den är avstängd som standard och gäller bara den webbläsaren. Samma body-kontroller gäller (eget användar-id, kända fält, rimliga värden, exakt en rad vid datumbyte).
-- **MCP-bryggan** kan bara använda läskanalen. MCP-servern har dessutom en egen spärr och filtrerar bort personnummer innan något når Claude.
+- **MCP-bryggan** kan bara använda läskanalen. MCP-servern har dessutom en egen spärr och filtrerar bort personnummer, bankuppgifter, portkoder och nyckeluppgifter innan något når Claude.
 - Ändra/ta bort utgår alltid från originalraden som hämtats (moment, tidkod och projekt följer med). Ordernummer måste matcha exakt en order, annars avbryts sparningen.
 
 ## Utveckling

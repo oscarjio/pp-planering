@@ -14,7 +14,9 @@ const get = (p, query) => bridge.request('GET', p, { query });
 const post = (p, body) => bridge.request('POST', p, { body });
 
 // ---------- hjälpfunktioner ----------
-const SENSITIVE = /social.?security|personnummer|password|secret|token|apikey|api_key|bankaccount|iban|bankgiro|plusgiro/i;
+// Fältnamn som aldrig skickas till Claude: personnummer, lösenord/tokens, bankuppgifter samt
+// portkod, larmkod och nyckeluppgifter från arbetsplatsen (EntranceCode, KeyLocation, KeyNumber …).
+const SENSITIVE = /social.?security|personnummer|personal.?number|password|secret|token|apikey|api_key|bankaccount|bank.?account|iban|bankgiro|plusgiro|clearing|entrance.?code|door.?code|gate.?code|portkod|alarm.?code|larmkod|key.?location|key.?number|key.?box|nyckel/i;
 function clean(v) {
   if (Array.isArray(v)) return v.map(clean);
   if (v && typeof v === 'object') {
@@ -54,11 +56,12 @@ const ID = z.number().int().positive();
 
 // ---------- server ----------
 const server = new McpServer(
-  { name: 'projektportalen', version: '0.1.0' },
+  { name: 'projektportalen', version: '0.4.0' },
   { instructions:
-    'Read-only-åtkomst till Projektportalen (projekt, serviceordrar, kundfakturor, leverantörsfakturor, tid, material, kommentarer, tidrapportering). ' +
+    'Read-only-åtkomst till Projektportalen (projekt, serviceordrar, kundfakturor, leverantörsfakturor, tid, material, kommentarer, tidrapportering, egenkontroller, protokoll, dagbok, dokument, arbetsplats). ' +
     'Data begränsas av den inloggade användarens roll. Inget kan skrivas eller ändras. ' +
-    'Börja ofta med `sok` (global sökning) eller `lista_projekt` för att hitta ProjectId; `kundfaktura` tar fakturanummer direkt. ' +
+    'Börja ofta med `sok` (global sökning) eller `lista_projekt` för att hitta ProjectId; `order_allt` ger sedan allt om en order i ett anrop; `kundfaktura` tar fakturanummer direkt. ' +
+    'Portkoder, larmkoder, nyckeluppgifter, personnummer och bankuppgifter filtreras bort och ska inte efterfrågas. ' +
     'Belopp är i SEK. Svara på svenska.' });
 
 tool('status', 'Visar om MCP-servern är ansluten till Chrome-tillägget och om användaren är inloggad.', {}, async () => {
@@ -227,6 +230,100 @@ tool('avvikelse', 'Detalj och kommentarer för en avvikelse (DeviationId från s
   async ({ avvikelseId }) => {
     const [d, c] = await Promise.allSettled([get(`deviations/detail/${avvikelseId}`), get(`deviations/comments/${avvikelseId}`)]);
     return out({ detalj: d.status === 'fulfilled' ? d.value : { fel: d.reason?.message }, kommentarer: c.status === 'fulfilled' ? c.value : { fel: c.reason?.message } });
+  });
+
+// ---------- KMA, dokument, arbetsplats (kartlagt 2026-12-10, avsnitt 11) ----------
+const settled = (p) => (p.status === 'fulfilled' ? p.value : { fel: p.reason?.message });
+const DATUM = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+// Bilddata och miniatyrer tar plats och hjälper inte Claude – bara metadata skickas.
+function utanFildata(v) {
+  if (Array.isArray(v)) return v.map(utanFildata);
+  if (v && typeof v === 'object') {
+    const o = {};
+    for (const [k, x] of Object.entries(v)) {
+      if (/base64|thumbnail|binarydata|filecontent|imagedata/i.test(k)) continue;
+      if (typeof x === 'string' && x.length > 2000 && /^[A-Za-z0-9+/=]+$/.test(x.slice(0, 200))) continue;
+      o[k] = utanFildata(x);
+    }
+    return o;
+  }
+  return v;
+}
+
+tool('egenkontroller', 'Egenkontroller (KMA) på ett projekt/serviceorder: räknare (totalt, klara, ej klara, ej relevanta, kontrollerade) och listan på första nivån. Ange egenkontrollId för att läsa en egenkontroll med svar och signeringar.',
+  { projektId: ID, egenkontrollId: ID.optional() },
+  async ({ projektId, egenkontrollId }) => {
+    if (egenkontrollId) {
+      const [d, ritn] = await Promise.allSettled([get(`checklists/${egenkontrollId}`), get(`checklists/${egenkontrollId}/drawings`)]);
+      return out(utanFildata({ egenkontroll: settled(d), ritningar: settled(ritn) }));
+    }
+    const [sum, lista] = await Promise.allSettled([get(`projects/${projektId}/checklist/summery`), get(`projects/${projektId}/checklists/first-level`)]);
+    const l = settled(lista);
+    return out(utanFildata({ summering: settled(sum), egenkontroller: l?.Checklists ?? l }));
+  });
+
+tool('protokoll', 'Protokoll (KMA-enkäter) på ett projekt/serviceorder: namn, nummer, om det är ifyllt, senast ändrat och av vem.',
+  { projektId: ID },
+  async ({ projektId }) => {
+    const r = await get(`${projektId}/survey-templates`);
+    const rows = (Array.isArray(r) ? r : []).map((x) => ({ ...pick(x, ['Id', 'Name', 'Number', 'HasDone', 'Precondition', 'IsGasProtocol', 'CreateUser']),
+      senastAndrad: d10(x.LastUpdate), utrustning: x.Equipments?.length || undefined }));
+    return out({ antal: rows.length, protokoll: rows });
+  });
+
+tool('dagbok', 'Dagbok på ett projekt/serviceorder. Utan datum: vilka datum som har poster. Med datum (ÅÅÅÅ-MM-DD): dagens poster.',
+  { projektId: ID, datum: DATUM.optional() },
+  async ({ projektId, datum }) => {
+    if (datum) return out(utanFildata({ datum, poster: await get('projects/diary', { ProjectId: projektId, Date: datum }) }));
+    const r = await get(`projects/diary-date/${projektId}`);
+    const dates = (Array.isArray(r) ? r : []).map((x) => d10(typeof x === 'string' ? x : x?.Date ?? x?.DiaryDate ?? x)).filter(Boolean);
+    return out({ antalDatum: dates.length, datum: dates });
+  });
+
+tool('dokument', 'Dokument och bilder på ett projekt/serviceorder, grupperade per kategori (bara namn, datum och typ – filinnehåll hämtas inte). Ange kategoriId för en kategori per datum.',
+  { projektId: ID, kategoriId: ID.optional() },
+  async ({ projektId, kategoriId }) => {
+    if (kategoriId) return out(utanFildata({ kategoriId, perDatum: await get(`projectdocuments/category-groupby-date/${projektId}/${kategoriId}`) }));
+    const r = await get(`projectdocuments-groupby-category/${projektId}`);
+    const kat = (Array.isArray(r) ? r : []).map((k) => ({
+      kategoriId: k.BinaryObjectCategoryId, kod: k.BinaryObjectCategoryCode, namn: k.BinaryObjectCategoryValue,
+      antalDokument: k.ProjectDocuments?.length || 0, antalBilder: k.ProjectImages?.length || 0,
+      dokument: utanFildata(k.ProjectDocuments || []), bilder: utanFildata(k.ProjectImages || []),
+    }));
+    return out({ kategorier: kat.filter((k) => k.antalDokument || k.antalBilder), tommaKategorier: kat.filter((k) => !k.antalDokument && !k.antalBilder).map((k) => k.namn) });
+  });
+
+tool('arbetsplats', 'Arbetsplatsen för en serviceorder/projekt: fastighetsbeteckning, adress, lägenhet, kund, kontaktperson, anteckningar och koordinater. Portkod, larmkod och nyckeluppgifter visas aldrig.',
+  { projektId: ID },
+  async ({ projektId }) => out(utanFildata(await get(`service-orders/property/${projektId}`))));
+
+tool('order_allt', 'Allt om en order/projekt i ett anrop: översikt, ekonomi, kommentarer, tidrader, material, kund- och leverantörsfakturor, ÄTA, egenkontroller, protokoll, dokument, dagboksdatum och arbetsplats. Delar som inte går att läsa (t.ex. saknad behörighet) visas som { fel }.',
+  { projektId: ID, maxRader: z.number().int().min(1).max(500).optional().describe('Max rader per lista (standard 100)') },
+  async ({ projektId, maxRader = 100 }) => {
+    const fin = (t) => post(`projects/${projektId}/financials/${t}`, grid(maxRader, { TaskTypeId: null }))
+      .then((r) => ({ antal: r.TotalCount ?? r.LastRow ?? (r.Rows || []).length, summor: r.Totals, rader: (r.Rows || []).slice(0, maxRader) }));
+    const delar = {
+      huvud: get(`projects-header/${projektId}`),
+      ekonomi: get(`projects/${projektId}/project-economy`),
+      timmar: get(`projects/${projektId}/budget-worked-hours`),
+      momentOchPersonal: get(`projects/project-overview/tasks-users/${projektId}`),
+      kommentarer: get(`service-orders/${projektId}/comments/pagination/${Math.min(maxRader, 50)}/1`).then((r) => r.Rows || r.Items || r),
+      tid: fin('time'), material: fin('material'), kundfakturor: fin('invoices'), leverantorsfakturor: fin('supplier-invoices'),
+      ata: get(`project-tasks/exworks/project/${projektId}`),
+      egenkontroller: Promise.all([get(`projects/${projektId}/checklist/summery`), get(`projects/${projektId}/checklists/first-level`)])
+        .then(([s, l]) => ({ summering: s, lista: l?.Checklists ?? l })),
+      protokoll: get(`${projektId}/survey-templates`),
+      dokument: get(`projectdocuments-groupby-category/${projektId}`).then((r) => (Array.isArray(r) ? r : [])
+        .filter((k) => k.ProjectDocuments?.length || k.ProjectImages?.length)
+        .map((k) => ({ kategori: k.BinaryObjectCategoryValue, kategoriId: k.BinaryObjectCategoryId, dokument: k.ProjectDocuments, bilder: k.ProjectImages }))),
+      dagboksdatum: get(`projects/diary-date/${projektId}`),
+      arbetsplats: get(`service-orders/property/${projektId}`),
+    };
+    const keys = Object.keys(delar);
+    const res = await Promise.allSettled(Object.values(delar));
+    const o = { projektId };
+    keys.forEach((k, i) => { o[k] = settled(res[i]); });
+    return out(utanFildata(o));
   });
 
 tool('las_api', 'Avancerat: läs valfri endpoint som finns i read-only-allowlisten (sökväg utan "api/", t.ex. "projects/123/calculation-history"). Allt utanför listan blockeras.',

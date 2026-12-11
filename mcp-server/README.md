@@ -15,7 +15,7 @@ Claude ──stdio──► index.js ──WebSocket 127.0.0.1:47821──► PP
 3. **Bara GET och ett fåtal läsande POST** (ag-grid/paging) är tillåtna. PUT, PATCH och DELETE blockeras alltid.
    Exakta sökvägar används, aldrig prefix, eftersom skrivande POST (t.ex. `customerInvoices/delete`) finns i samma namnrymd.
 
-Dessutom filtreras känsliga fält (personnummer, tokens, bankuppgifter) bort innan något når Claude.
+Dessutom filtreras känsliga fält (personnummer, tokens, bankuppgifter, portkod, larmkod och nyckeluppgifter) bort innan något når Claude.
 WebSocket-servern lyssnar bara på 127.0.0.1, tar bara emot anslutningar från `chrome-extension://` och kräver en hemlig token.
 
 ## Installation
@@ -59,6 +59,12 @@ Bygga själv: `scripts/build-mcpb.sh` → `dist/PP-MCP-x.y.z.mcpb`, `dist/PP-MCP
 | `tidrapportering` | Vem har och vem har inte rapporterat tid (standard: förra veckan) |
 | `risk_oversikt` | Budget vs utfall och riskpoäng för alla projekt |
 | `avvikelse` | Avvikelse med kommentarer |
+| `egenkontroller` | Räknare och lista över egenkontroller; en egenkontroll med svar och signeringar |
+| `protokoll` | Protokoll (KMA-enkäter) och om de är ifyllda |
+| `dagbok` | Datum med dagboksposter, eller en dags poster |
+| `dokument` | Dokument och bilder per kategori (bara namn och datum, inget filinnehåll) |
+| `arbetsplats` | Fastighet, adress, kontaktperson och anteckningar – **utan portkod, larmkod och nyckeluppgifter** |
+| `order_allt` | Allt om en order i ett anrop: översikt, ekonomi, kommentarer, tid, material, fakturor, ÄTA, egenkontroller, protokoll, dokument, dagbok, arbetsplats |
 | `las_api` | Avancerat: valfri endpoint som finns i allowlisten |
 
 ## Exempelfrågor

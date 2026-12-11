@@ -38,6 +38,19 @@ def week():
         {"UserId": 2, "UserName": "Annan Person", "UserActualTimeList": [], "UserAbsenceTimeList": [], "UserClaimsTimeList": []},
     ]}
 
+CHECKLISTS = [{"ChecklistId": 41, "Name": "Egenkontroll el", "Status": "Klar", "DoneCount": 4, "TotalCount": 4},
+              {"ChecklistId": 42, "Name": "Egenkontroll brand", "Status": "Ej klar", "DoneCount": 1, "TotalCount": 5}]
+DOCS = [{"BinaryObjectCategoryId": 1, "BinaryObjectCategoryCode": "DRAWING", "BinaryObjectCategoryValue": "Ritningar", "HasValue": True,
+         "ProjectDocuments": [{"ProjectDocumentId": 91, "FileName": "plan-1.pdf", "CreateDate": d(mon), "Base64": "QUJD" * 1000}], "ProjectImages": []},
+        {"BinaryObjectCategoryId": 2, "BinaryObjectCategoryCode": "IMAGE", "BinaryObjectCategoryValue": "Bilder", "HasValue": False,
+         "ProjectDocuments": [], "ProjectImages": []}]
+PROPERTY = {"PropertyId": 31, "PropertyDesignation": "Exempel 1:2", "Address1": "Testgatan 1", "ZipCode": "12345", "City": "Exempelstad",
+            "ApartmentNumber": "1101", "ContactPersonName": "Kontakt Testsson", "ContactPersonPhone": "070-000 00 00", "Notes": "Ring innan",
+            "EntranceCode": "PORTKOD-1234", "KeyLocation": "NYCKEL-I-BOXEN", "KeyNumber": "NYCKELNR-77", "AlarmCode": "LARM-5555",
+            "CustomerSocialSecurityNumber": "19000101-0000", "BankAccount": "BANK-000"}
+# Minsta giltiga PDF, som JSON-sträng med base64 (så svarar customer-invoices/{id}/pdf)
+import base64 as _b64
+PDF_B64 = _b64.b64encode(b"%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj 2 0 obj<</Type/Pages/Kids[]/Count 0>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF").decode()
 log, writes, unexpected = [], [], []
 CORS = {"Access-Control-Allow-Origin": "https://new-app.projektportalen.se", "Access-Control-Allow-Credentials": "true",
         "Access-Control-Allow-Headers": "content-type,x-csrf-token,languageid,accept,client-timezone-offset", "Access-Control-Allow-Methods": "GET,POST,PUT,DELETE,OPTIONS"}
@@ -84,6 +97,31 @@ def api(route):
     if req.method == "POST" and path in ("/projects/reported-user-times", "/project/project-invoices", "/projects/list", "/customerInvoices-paging"):
         return ok({"Rows": [], "TotalCount": 0, "CustomerInvoices": []})
     if req.method == "GET" and path in ("/workspace/summary", "/article-groups/articles"): return ok({})
+    # KMA, dokument, arbetsplats (B2/B3/C1) – påhittad data, format enligt kartläggningen (avsnitt 11)
+    if req.method == "GET":
+        if re.match(r"^/projects/\d+/checklist/summery$", path):
+            return ok({"TotalCount": 3, "DoneCount": 1, "NotDoneCount": 1, "NotRelevantCount": 1, "ControlledCount": 0})
+        if re.match(r"^/projects/\d+/checklists/first-level$", path):
+            return ok({"ProjectId": 201, "ProjectNumber": 5001, "ProjectTypeId": 2, "Checklists": CHECKLISTS})
+        m = re.match(r"^/checklists/(\d+)$", path)
+        if m: return ok({"ChecklistId": int(m.group(1)), "Name": "Egenkontroll el", "Logs": [{"ChecklistLogId": 51, "UserName": "Test Testsson", "Answer": "OK", "Timestamp": d(mon)}]})
+        if re.match(r"^/checklists/\d+/drawings$", path): return ok([])
+        if re.match(r"^/\d+/survey-templates$", path):
+            return ok([{"Id": 61, "Name": "Riskbedömning", "Number": "P-1", "HasDone": True, "LastUpdate": d(mon), "CreateUser": "Test Testsson", "Equipments": []}])
+        if re.match(r"^/projects/diary-date/\d+$", path): return ok([d(mon)])
+        if path == "/projects/diary":
+            return ok([{"DiaryId": 71, "Date": d(mon), "Text": "Kabeldragning klar i källaren", "UserName": "Test Testsson", "Weather": "Mulet"}])
+        if re.match(r"^/projectdocuments-groupby-category/\d+$", path): return ok(DOCS)
+        if re.match(r"^/service-orders/property/\d+$", path): return ok(PROPERTY)
+        if re.match(r"^/project-tasks/exworks/project/\d+$", path): return ok([{"ProjectTaskId": 9101, "Name": "ÄTA extra uttag", "PriceTotal": 1500}])
+        if re.match(r"^/projects/project-overview/tasks-users/\d+$", path): return ok({"ProjectTasks": []})
+        if re.match(r"^/projects/\d+/budget-worked-hours$", path): return ok({})
+        m = re.match(r"^/service-orders/\d+/comments/pagination/\d+/\d+$", path)
+        if m: return ok({"Rows": [{"ProjectCommentId": 81, "UserName": "Test Testsson", "Comment": "Kunden hemma efter 10"}], "TotalCount": 1})
+        m = re.match(r"^/customer-invoices/(\d+)/pdf$", path)
+        if m: return ok(PDF_B64)
+    if req.method == "POST" and re.match(r"^/projects/\d+/financials/(time|material|invoices|supplier-invoices)$", path):
+        return ok({"Rows": [{"Name": "Rad 1", "Total": 100}], "TotalCount": 1})
     unexpected.append((req.method, path)); ok({})
 
 APP_HTML = """<!doctype html><html><body><h1>Projektportalen (simulerad)</h1>
@@ -303,6 +341,17 @@ const c = new Client({{ name: 'e2e', version: '1' }}); await c.connect(t);
 let s; for (let i = 0; i < 40; i++) {{ s = JSON.parse((await c.callTool({{ name: 'status', arguments: {{}} }})).content[0].text); if (s.tillaggAnslutet) break; await new Promise(r => setTimeout(r, 500)); }}
 const out = {{ status: s }};
 out.tid = (await c.callTool({{ name: 'tidrapportering', arguments: {{}} }})).content[0].text;
+const call = async (name, args) => (await c.callTool({{ name, arguments: args }})).content[0].text;
+out.verktyg = (await c.listTools()).tools.map(t => t.name);
+out.egenkontroller = await call('egenkontroller', {{ projektId: 201 }});
+out.egenkontroll = await call('egenkontroller', {{ projektId: 201, egenkontrollId: 41 }});
+out.protokoll = await call('protokoll', {{ projektId: 201 }});
+out.dagbok = await call('dagbok', {{ projektId: 201 }});
+out.dagbokDag = await call('dagbok', {{ projektId: 201, datum: '{mon.isoformat()}' }});
+out.dokument = await call('dokument', {{ projektId: 201 }});
+out.arbetsplats = await call('arbetsplats', {{ projektId: 201 }});
+out.allt = await call('order_allt', {{ projektId: 201 }});
+out.pdfViaLasApi = await call('las_api', {{ metod: 'POST', sokvag: 'supplierinvoices/pdf', body: {{}} }});
 out.skriv = (await c.callTool({{ name: 'las_api', arguments: {{ metod: 'POST', sokvag: 'actual-times/multiple', body: {{}} }} }})).content[0].text;
 console.log(JSON.stringify(out)); await c.close(); process.exit(0);
 """)
@@ -317,6 +366,21 @@ console.log(JSON.stringify(out)); await c.close(); process.exit(0);
         check("MCP: tillägget anslutet och inloggat", (res.get("status") or {}).get("tillaggAnslutet") and (res.get("status") or {}).get("inloggad"), json.dumps(res.get("status")))
         check("MCP: tidrapportering läser via bryggan", "Annan Person" in res.get("tid", ""), res.get("tid", "")[:120])
         check("MCP: skrivning blockeras", "Blockerat" in res.get("skriv", "") and len(writes) == n, res.get("skriv", "")[:120])
+        nya = ["egenkontroller", "protokoll", "dagbok", "dokument", "arbetsplats", "order_allt"]
+        check("MCP: nya läsverktyg finns", all(t in res.get("verktyg", []) for t in nya), str(res.get("verktyg")))
+        mf = json.load(open(os.path.join(ROOT, "mcp-server", "manifest.json")))
+        check("MCP: manifestets verktygslista = serverns", sorted(t["name"] for t in mf["tools"]) == sorted(res.get("verktyg", [])))
+        check("MCP: egenkontroller ger summering och lista", '"DoneCount": 1' in res.get("egenkontroller", "") and "Egenkontroll brand" in res.get("egenkontroller", ""), res.get("egenkontroller", "")[:160])
+        check("MCP: en egenkontroll med loggar", "ChecklistLogId" in res.get("egenkontroll", ""), res.get("egenkontroll", "")[:160])
+        check("MCP: protokoll", "Riskbedömning" in res.get("protokoll", ""), res.get("protokoll", "")[:120])
+        check("MCP: dagbok datum + dag", mon.isoformat() in res.get("dagbok", "") and "Kabeldragning" in res.get("dagbokDag", ""), res.get("dagbokDag", "")[:120])
+        check("MCP: dokument utan filinnehåll, tomma kategorier separat", "plan-1.pdf" in res.get("dokument", "") and "QUJD" not in res.get("dokument", "") and "tommaKategorier" in res.get("dokument", ""), res.get("dokument", "")[:200])
+        hemligt = ["PORTKOD-1234", "NYCKEL-I-BOXEN", "NYCKELNR-77", "LARM-5555", "19000101-0000", "BANK-000"]
+        check("MCP: arbetsplats utan portkod, nyckel, larmkod, personnummer, bank", "Exempel 1:2" in res.get("arbetsplats", "") and not any(h in res.get("arbetsplats", "") for h in hemligt), res.get("arbetsplats", "")[:200])
+        allt = res.get("allt", "")
+        check("MCP: order_allt hämtar alla delar", all(k in allt for k in ['"huvud"', '"kommentarer"', '"tid"', '"material"', '"kundfakturor"', '"leverantorsfakturor"', '"ata"', '"egenkontroller"', '"protokoll"', '"dokument"', '"dagboksdatum"', '"arbetsplats"']) and '"fel"' not in allt, allt[:300])
+        check("MCP: order_allt läcker inga känsliga fält", not any(h in allt for h in hemligt) and "QUJD" not in allt)
+        check("MCP: POST supplierinvoices/pdf blockeras", "Blockerat" in res.get("pdfViaLasApi", ""), res.get("pdfViaLasApi", "")[:120])
 
     print("Oväntade API-anrop:", unexpected)
     print("Sidfel:", errs)
