@@ -245,3 +245,39 @@ Filhanteraren (`serviceOrderDocuments/file-manager`) går mot en **separat värd
 
 ### Skrivande i samma namnrymder – aldrig i läslistan
 `POST/PUT /checklists/logs`, `DELETE /projects/{id}/checklists/{cid}/logs/{lid}`, `POST/PUT /projects/diaries`, `DELETE /projects/{id}/diaries/{did}/images/{iid}`, `POST/PUT/DELETE /projectdocuments…`, `POST /file/*`, `POST/PUT /customers/properties`, alla `protocols/*` med POST/PUT/DELETE, `PUT /projects/supplier-invoices/*`.
+
+## 12. Skapa/ändra serviceorder och kund – format ur appens kod (2026-12-11, D3/D4)
+
+Bara framtaget ur nya appens JS-paket. **Inget av detta är provat mot riktiga Projektportalen och inget av det finns i tilläggets skrivkanal.**
+
+### Serviceorder (D3)
+| Metod | Sökväg | Används till |
+|---|---|---|
+| GET | `/projects/checkNumber/{nummer}` | Kontroll att ordernumret är ledigt (anropas före skapa) |
+| POST | `/service-orders/` | Skapa serviceorder. Svar: nya `ProjectId` |
+| PUT | `/service-orders/` | Finns i tjänsteklassen men används inte av sidorna i paketet |
+| PUT | `/service-orders/settings` | Ändra serviceorder (sidan *Inställningar* på ordern) |
+| POST | `/service-orders/{id}/convert` | Gör om serviceorder till projekt |
+| DELETE | `/projects/{id}` | Ta bort serviceorder |
+
+Body för `POST /service-orders/` (samma modell som `POST /projects` med `ProjectTypeId` = serviceorder):
+`ProjectName`, `ServiceOrderName`, `ProjectNumber`, `ProjectTypeId`, `CustomerId`, `Property: { PropertyId, BinaryObjects: [] }`, `ManagerUserId`, `ManagerUserId2`, `OwnerUserId` (inloggad), `TeamLeaderId`, `StartDate`, `EndDate`, `StartTime`, `EndTime`, `Description`, `Notes`, `CustomerOrderNumber`, `ContractReference`, `CustomerContactIds[]`, `YourReferenceId`, `YourReference`, `PriceListId`, `PriceType`, `OfferPrice`, `EstimatedPrice`, `WorkCost`, `ProjectTasks[]`, `EstimatedMaterialRequests[]`, `SubContractorRequests[]`, `ProjectOtherCostRequests[]`, `ClientProjectRoles[]`, `InvitedSuppliers[]`, `SupplierIds[]`, `ProjectTemplateIds[]`, `ProjectCloneTemplateId`, `ProjectPolicyDocuments`, `PaymentPlanPercentageId`, `ProjectPaymentPlans`, `ProjectSurves`, `GroupNumberId`, `CostCenterId`, `ProjectKindId`, `ProjectSegmentId`, `ProjectCategoryId`, `ConstructionId`, `ReferenceCode`, `ClientProjectPriorityId`, flaggor (`NeedSchedule`, `NeedRisk`, `IsRequiredComment`, `IsRequireForecast`, `ShowEstimatedMaterial`, `IsInternal`, `EnableMultipleLevels`, `IsShowInProposal/Project/ServiceOrder`), `CultureId`, `Frequency`.
+
+**Obligatoriskt i formuläret:** kund, arbetsplats (`CustomerPropertyId`), ordernummer, ordernamn, startdatum, slutdatum, prislista (`PriceListId > 0`), projektledare. Beroende på klientinställningar även kundens ordernummer, gruppnummer, kostnadsställe, projektslag, segment och kategori.
+
+**Efter skapandet gör appen fler anrop från webbläsaren:** beskrivningsmallen (`replaceAndUpdateDescription`), dokument från policymallar och export till Fortnox/Visma/Hogia. Ett tillägg som bara anropar `POST /service-orders/` skulle alltså skapa en order som inte når ekonomisystemet.
+
+### Kund (D4)
+| Metod | Sökväg | Används till |
+|---|---|---|
+| POST | `/customers` | Skapa kund. Svar: nya `CustomerId` |
+| PUT | `/customers` | Ändra kund |
+| POST | `/customers/{customerId}/properties` | Lägg till arbetsplats på kund |
+| POST | `/roaring`, `/roaring/individual` | Uppslag av org.nr/personnr (extern tjänst) |
+
+Modell (standardvärden i appen): `CustomerId: 0, ClientId, Name, Address1, Address2, ZipCode, City, CountryId, OrganizationalNumber, PhoneNumber, Phone2, Fax, Homepage, Email, EmailInvoice, Notes, PropertyDesignation, ResidenceAssociationOrganisationNumber, GLN, OurReference, YourReference, VatNumber, CostCenter, Active: true, IsReversedVat: false, IsCompany, CustomerNumber, IsSyncWithEdi: false, BankName, PaymentTermId, PriceListId, InvoiceDefaultDeliveryType: "PRINT", DefaultDeliveryTypeId: 1, DefaultCustomerInvoiceReportTemplateId, DefaultCustomerInvoiceReportEmailTemplateId, CustomerInvoiceTemplateId, Latitude, Longitude, AutoCreateCustomerContact`.
+
+**Obligatoriskt:** namn, fakturaadress (`Address1`), ort, land. Appen geokodar adressen och skickar sedan kunden till Fortnox, Visma och Hogia från webbläsaren.
+
+### Beslut för tillägget
+Skapa/ändra serviceorder och kund läggs **inte** in i skrivkanalen, inte ens bakom "Experimentella skrivfunktioner": kraven skiljer sig per klient, och appens efterföljande anrop (ERP-export, mallar) skulle saknas. Knapparna visar "Görs i Projektportalen".
