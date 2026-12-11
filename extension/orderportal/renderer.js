@@ -838,6 +838,7 @@
     $('#cntDetailMaterial').innerHTML = spinnerHtml;
     $('#cntDetailCustInv').innerHTML = spinnerHtml;
     $('#cntDetailSuppInv').innerHTML = spinnerHtml;
+    ['#cntDetailChecklists', '#cntDetailDocuments', '#cntDetailDiary'].forEach(s => { const el = $(s); if (el) el.innerHTML = spinnerHtml; });
 
     // Sätt upp loading-state innan asynkrona anrop, så "Laddar..." syns direkt
     currentDetailOrder = {
@@ -852,11 +853,17 @@
       _loadingMaterial: true,
       _loadingCustInv: true,
       _loadingSuppInv: true,
+      _loadingChecklists: true,
+      _loadingDocuments: true,
+      _loadingDiary: true,
       _error: null,
       timeRows: [],
       materialRows: [],
       customerInvoices: [],
-      supplierInvoices: []
+      supplierInvoices: [],
+      checklists: { summary: null, rows: [] },
+      documents: [],
+      diary: { dates: [], days: [] }
     };
     renderDetailTable();
 
@@ -971,8 +978,25 @@
         if (currentDetailTab === 'supplierInvoice') renderDetailTable();
       });
 
-      // Vänta på alla fyra så vi kan summera och släcka globalt _loading
-      await Promise.all([timeP, matP, custP, suppP]);
+      // Egenkontroller, dokument och dagbok (bara läsning). Fel visas i fliken, inte som global felruta.
+      const kmaLoad = (fn, key, flag, cnt, count) => (fn ? fn(idForGet) : Promise.resolve(null))
+        .catch(e => ({ ok: false, error: e.message }))
+        .then(r => {
+          if (r && r.ok === false) currentDetailOrder[key + 'Error'] = r.error || 'okänt fel';
+          else if (r) currentDetailOrder[key] = r.data ?? r;
+          currentDetailOrder[flag] = false;
+          const el = $(cnt); if (el) el.textContent = count(currentDetailOrder[key]);
+          if (currentDetailTab === key) renderDetailTable();
+        });
+      const kmaP = Promise.all([
+        kmaLoad(window.api?.kma?.checklists, 'checklists', '_loadingChecklists', '#cntDetailChecklists', v => (v?.rows || []).length),
+        kmaLoad(window.api?.kma?.documents, 'documents', '_loadingDocuments', '#cntDetailDocuments',
+          v => (Array.isArray(v) ? v : []).reduce((n, k) => n + (k.ProjectDocuments?.length || 0) + (k.ProjectImages?.length || 0), 0)),
+        kmaLoad(window.api?.kma?.diary, 'diary', '_loadingDiary', '#cntDetailDiary', v => (v?.dates || []).length),
+      ]);
+
+      // Vänta på alla så vi kan summera och släcka globalt _loading
+      await Promise.all([timeP, matP, custP, suppP, kmaP]);
       currentDetailOrder._loading = false;
       console.log(`[renderer] order-detalj: ${currentDetailOrder.timeRows.length} tidrader, ${currentDetailOrder.materialRows.length} material`);
       console.log(`[renderer] fakturor: ${currentDetailOrder.customerInvoices.length} kund, ${currentDetailOrder.supplierInvoices.length} lev`);
@@ -986,12 +1010,16 @@
         currentDetailOrder._loadingMaterial = false;
         currentDetailOrder._loadingCustInv = false;
         currentDetailOrder._loadingSuppInv = false;
+        currentDetailOrder._loadingChecklists = false;
+        currentDetailOrder._loadingDocuments = false;
+        currentDetailOrder._loadingDiary = false;
         currentDetailOrder._error = e.message || 'Okänt fel';
       }
       $('#cntDetailTime').textContent = '0';
       $('#cntDetailMaterial').textContent = '0';
       $('#cntDetailCustInv').textContent = '0';
       $('#cntDetailSuppInv').textContent = '0';
+      ['#cntDetailChecklists', '#cntDetailDocuments', '#cntDetailDiary'].forEach(s => { const el = $(s); if (el) el.textContent = '0'; });
       renderDetailTable();
     }
   }
@@ -1029,7 +1057,10 @@
       time: currentDetailOrder?._loadingTime,
       material: currentDetailOrder?._loadingMaterial,
       customerInvoice: currentDetailOrder?._loadingCustInv,
-      supplierInvoice: currentDetailOrder?._loadingSuppInv
+      supplierInvoice: currentDetailOrder?._loadingSuppInv,
+      checklists: currentDetailOrder?._loadingChecklists,
+      documents: currentDetailOrder?._loadingDocuments,
+      diary: currentDetailOrder?._loadingDiary
     };
     const activeTabLoading = tabLoadingMap[currentDetailTab];
 
@@ -1093,6 +1124,65 @@
           <td>${fmtMoney(Number(r.Amount)||0)}</td>
           <td>${r.PaidInFull ? 'Betald' : 'Obetald'}</td>
         </tr>`).join('') || '<tr><td colspan="6" class="muted" style="padding:16px;">Inga leverantörsfakturor</td></tr>';
+    } else if (currentDetailTab === 'checklists' || currentDetailTab === 'documents' || currentDetailTab === 'diary') {
+      renderKmaTab(thead, tbody);
+    }
+  }
+
+  // ---- Egenkontroller, dokument, dagbok (bara läsning; ändras i Projektportalen) ----
+  const d10 = (v) => String(v ?? '').substring(0, 10);
+  const readOnlyNote = (cols, text) => `<tr class="pp-readonly-note"><td colspan="${cols}" class="muted" style="padding:6px 12px;font-size:11.5px;">${text}</td></tr>`;
+  function renderKmaTab(thead, tbody) {
+    const o = currentDetailOrder || {};
+    const err = o[currentDetailTab + 'Error'];
+    if (err) {
+      thead.innerHTML = '';
+      tbody.innerHTML = `<tr><td colspan="6" class="muted" style="padding:16px;">Kunde inte hämta: ${escH(err)}</td></tr>`;
+      return;
+    }
+    if (currentDetailTab === 'checklists') {
+      const s = o.checklists?.summary || {};
+      const rows = o.checklists?.rows || [];
+      thead.innerHTML = `<tr class="th-labels"><th>Egenkontroll</th><th>Status</th><th>Klara</th><th>Senast ändrad</th><th>Ändrad av</th></tr>`;
+      const sum = (s && s.TotalCount != null)
+        ? `Totalt ${escH(s.TotalCount)} · klara ${escH(s.DoneCount ?? 0)} · ej klara ${escH(s.NotDoneCount ?? 0)} · ej relevanta ${escH(s.NotRelevantCount ?? 0)} · kontrollerade ${escH(s.ControlledCount ?? 0)}. `
+        : '';
+      tbody.innerHTML = readOnlyNote(5, sum + 'Bara läsning – egenkontroller fylls i och signeras i Projektportalen.') + (rows.map(r => {
+        const done = pick(r, 'DoneCount', 'AnsweredCount'); const tot = pick(r, 'TotalCount', 'QuestionCount');
+        return `<tr>
+          <td>${escH(pick(r, 'Name', 'ChecklistName', 'Title', 'Description') || '')}</td>
+          <td>${escH(pick(r, 'StatusName', 'Status', 'StatusText') || '')}</td>
+          <td>${done != null && tot != null ? `${escH(done)} / ${escH(tot)}` : ''}</td>
+          <td>${escH(d10(pick(r, 'LastUpdate', 'UpdateDate', 'ModifiedDate', 'CreateDate')))}</td>
+          <td>${escH(pick(r, 'LastUpdateUser', 'UpdateUser', 'UserName', 'CreateUser') || '')}</td>
+        </tr>`; }).join('') || '<tr><td colspan="5" class="muted" style="padding:16px;">Inga egenkontroller på ordern</td></tr>');
+    } else if (currentDetailTab === 'documents') {
+      const cats = Array.isArray(o.documents) ? o.documents : [];
+      const rows = cats.flatMap(k => [
+        ...(k.ProjectDocuments || []).map(d => ({ k, d, typ: 'Dokument' })),
+        ...(k.ProjectImages || []).map(d => ({ k, d, typ: 'Bild' })),
+      ]);
+      thead.innerHTML = `<tr class="th-labels"><th>Namn</th><th>Kategori</th><th>Typ</th><th>Datum</th><th>Uppladdad av</th></tr>`;
+      tbody.innerHTML = readOnlyNote(5, 'Bara läsning – dokument öppnas, laddas upp och tas bort i Projektportalen.') + (rows.map(({ k, d, typ }) => `
+        <tr>
+          <td>${escH(pick(d, 'FileName', 'OriginalFileName', 'Name', 'Title', 'Description') || '(utan namn)')}</td>
+          <td>${escH(k.BinaryObjectCategoryValue || k.BinaryObjectCategoryCode || '')}</td>
+          <td>${typ}</td>
+          <td>${escH(d10(pick(d, 'CreateDate', 'CreatedDate', 'UploadDate', 'Timestamp', 'Date')))}</td>
+          <td>${escH(pick(d, 'CreateUser', 'UserName', 'CreatedBy', 'UploadedBy') || '')}</td>
+        </tr>`).join('') || '<tr><td colspan="5" class="muted" style="padding:16px;">Inga dokument eller bilder på ordern</td></tr>');
+    } else if (currentDetailTab === 'diary') {
+      const days = o.diary?.days || [];
+      const more = (o.diary?.dates || []).length - days.length;
+      thead.innerHTML = `<tr class="th-labels"><th>Datum</th><th>Skriven av</th><th>Text</th><th>Väder</th></tr>`;
+      const rows = days.flatMap(day => day.entries.length ? day.entries.map(e => ({ day, e })) : [{ day, e: null }]);
+      tbody.innerHTML = readOnlyNote(4, 'Bara läsning – dagboken skrivs i Projektportalen.' + (more > 0 ? ` Visar de ${days.length} senaste datumen (${more} äldre finns).` : '')) + (rows.map(({ day, e }) => `
+        <tr>
+          <td>${escH(day.date)}</td>
+          <td>${escH(e ? pick(e, 'UserName', 'CreateUser', 'CreatedBy') || '' : '')}</td>
+          <td style="white-space:pre-wrap;">${e ? escH(pick(e, 'Text', 'Description', 'Note', 'Comment') || '') : `<span class="muted">${escH(day.error ? 'Kunde inte hämta: ' + day.error : 'Inga poster')}</span>`}</td>
+          <td>${escH(e ? pick(e, 'Weather', 'WeatherName') || '' : '')}</td>
+        </tr>`).join('') || '<tr><td colspan="4" class="muted" style="padding:16px;">Inga dagboksposter på ordern</td></tr>');
     }
   }
 

@@ -149,6 +149,22 @@ def api(route):
     if req.method == "POST" and path in ("/project/project-invoices", "/project/project-supplier-invoices"):
         r = invoices(int(body.get("ProjectId") or 0), "supplier" in path); return ok({"Rows": r, "TotalCount": len(r)})
     if req.method == "POST" and path == "/customerInvoices-paging": return ok({"CustomerInvoices": [], "TotalCount": 0})
+    # Egenkontroller, dokument, dagbok – påhittat
+    if re.match(r"^/projects/\d+/checklist/summery$", path):
+        return ok({"TotalCount": 4, "DoneCount": 2, "NotDoneCount": 1, "NotRelevantCount": 1, "ControlledCount": 1})
+    if re.match(r"^/projects/\d+/checklists/first-level$", path):
+        return ok({"Checklists": [
+            {"Name": "Egenkontroll elinstallation", "StatusName": "Klar", "DoneCount": 12, "TotalCount": 12, "LastUpdate": iso(mon), "LastUpdateUser": "Test Testsson"},
+            {"Name": "Egenkontroll brandtätning", "StatusName": "Påbörjad", "DoneCount": 3, "TotalCount": 8, "LastUpdate": iso(mon), "LastUpdateUser": "Montör 2"},
+            {"Name": "Egenkontroll jordfelsbrytare", "StatusName": "Klar", "DoneCount": 4, "TotalCount": 4, "LastUpdate": iso(mon - dt.timedelta(days=7)), "LastUpdateUser": "Montör 3"},
+            {"Name": "Egenkontroll belysning utomhus", "StatusName": "Ej relevant", "DoneCount": 0, "TotalCount": 6}]})
+    if re.match(r"^/projectdocuments-groupby-category/\d+$", path):
+        return ok([{"BinaryObjectCategoryId": 1, "BinaryObjectCategoryValue": "Ritningar", "ProjectImages": [],
+                    "ProjectDocuments": [{"FileName": "planritning-plan-1.pdf", "CreateDate": iso(mon), "CreateUser": "Test Testsson"}]},
+                   {"BinaryObjectCategoryId": 2, "BinaryObjectCategoryValue": "Bilder", "ProjectDocuments": [],
+                    "ProjectImages": [{"FileName": "elcentral-fore.jpg", "CreateDate": iso(mon), "CreateUser": "Montör 2"}]}])
+    if re.match(r"^/projects/diary-date/\d+$", path): return ok([iso(mon)])
+    if path == "/projects/diary": return ok([{"Text": "Kabeldragning klar i källaren. Väntar på leverans av armaturer.", "UserName": "Test Testsson", "Weather": "Mulet"}])
     if req.method == "GET" and path in ("/article-groups/articles", "/articles", "/search/articles/search"):
         return ok([{"ArticleId": 55 + k, "ArticleNumber": a, "Name": n, "Unit": u, "MaterialUnitCode": u, "Price": p, "SalesPrice": p}
                    for k, (n, a, q, u, p) in enumerate(MATERIALS)])
@@ -198,6 +214,8 @@ with sync_playwright() as pw:
     op.keyboard.press("Escape"); op.wait_for_timeout(200)
     op.click('[data-detail-tab="customerInvoice"]'); op.wait_for_timeout(400)
     shot(op, "orderportal-orderdetalj-fakturor.png")
+    op.click('[data-detail-tab="checklists"]'); op.wait_for_timeout(400)
+    shot(op, "orderportal-orderdetalj-egenkontroller.png")
     op.evaluate("document.querySelector('.nav-item[data-view=time]').click()"); op.wait_for_timeout(2000)
     shot(op, "orderportal-tidsregistrering.png")
     op.click("#btnAddTime"); op.wait_for_timeout(700)

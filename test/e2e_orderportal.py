@@ -94,7 +94,9 @@ def api(route):
     if req.method == "POST" and path == "/project/project-supplier-invoices":
         return ok({"Rows": [{"InvoiceId": 4401, "InvoiceNumber": "L-1001", "Name": "Exempel Grossist AB", "Amount": 1250,
                              "InvoiceDate": d(mon), "SupplierInvoiceUrl": "https://lev.example.com/faktura/4401"}], "TotalCount": 1})
-    if req.method == "POST" and path in ("/projects/reported-user-times", "/project/project-invoices", "/projects/list", "/customerInvoices-paging"):
+    if req.method == "POST" and path == "/project/project-invoices":
+        return ok({"Rows": [{"InvoiceId": 88, "InvoiceNumber": "F-2001", "Name": "Exempel AB", "Amount": 5000, "InvoiceDate": d(mon), "DueDate": d(mon)}], "TotalCount": 1})
+    if req.method == "POST" and path in ("/projects/reported-user-times", "/projects/list", "/customerInvoices-paging"):
         return ok({"Rows": [], "TotalCount": 0, "CustomerInvoices": []})
     if req.method == "GET" and path in ("/workspace/summary", "/article-groups/articles"): return ok({})
     # KMA, dokument, arbetsplats (B2/B3/C1) – påhittad data, format enligt kartläggningen (avsnitt 11)
@@ -181,6 +183,23 @@ with sync_playwright() as pw:
     flikar = op.evaluate("window.__flikar")
     check("lev.faktura med länk öppnas i ny flik", flikar == ["https://lev.example.com/faktura/4401"], str(flikar))
     check("lev.faktura: inget felmeddelande, PDF-rutan stängd", not dialogs and op.evaluate("document.getElementById('modalPdfViewer').hidden"), str(dialogs))
+    print("1b) Egenkontroller, dokument, dagbok och kundfaktura-PDF (bara läsning)")
+    op.click("button[data-detail-tab=checklists]"); op.wait_for_timeout(300)
+    ck = op.inner_text("#detailTbody")
+    check("flik Egenkontroller: lista + summering + läshänvisning", "Egenkontroll brand" in ck and "1 / 5" in ck and "Totalt 3" in ck and "Projektportalen" in ck and op.inner_text("#cntDetailChecklists") == "2", ck.replace("\n", " ")[:200])
+    op.click("button[data-detail-tab=documents]"); op.wait_for_timeout(300)
+    dk = op.inner_text("#detailTbody")
+    check("flik Dokument: fil + kategori, antal 1", "plan-1.pdf" in dk and "Ritningar" in dk and op.inner_text("#cntDetailDocuments") == "1", dk.replace("\n", " ")[:200])
+    op.click("button[data-detail-tab=diary]"); op.wait_for_timeout(300)
+    dg = op.inner_text("#detailTbody")
+    check("flik Dagbok: datum, text och väder", mon.isoformat() in dg and "Kabeldragning" in dg and "Mulet" in dg and op.inner_text("#cntDetailDiary") == "1", dg.replace("\n", " ")[:200])
+    check("KMA-flikarna har inga lägg till-knappar", not op.is_visible("#btnDetailAddTime") and not op.is_visible("#btnDetailAddMaterial"))
+    op.click("button[data-detail-tab=customerInvoice]"); op.wait_for_timeout(300)
+    op.click("#detailTbody tr[data-invoice-type=customer] >> nth=0"); op.wait_for_timeout(800)
+    src = op.get_attribute("#pdfViewerFrame", "src") or ""
+    check("kundfaktura-PDF: GET customer-invoices/88/pdf visas som blob i PDF-rutan", src.startswith("blob:chrome-extension://") and ("GET", "/customer-invoices/88/pdf") in log
+          and not op.evaluate("document.getElementById('modalPdfViewer').hidden"), src)
+    op.evaluate("document.getElementById('modalPdfViewer').hidden = true")
     op.click("button[data-detail-tab=time]"); op.wait_for_timeout(300)
     print("2) Tidrapportering (skrivning via OrderPortal-sidan)")
     r = op.evaluate("""() => window.api.time.create({datum:'%s', tidkod:'010', timeTypeId:5, category:'actual',

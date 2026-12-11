@@ -362,11 +362,30 @@
     invoices: {
       customer: wrap((pid, args) => client.getOrderCustomerInvoices(pid, args)),
       supplier: wrap((pid, args) => client.getOrderSupplierInvoices(pid, args)),
-      pdf: async (_id, _type, meta) => {
+      pdf: async (id, type, meta) => {
         const url = meta && (meta.fileUrl || meta.SupplierInvoiceUrl || meta.supplierInvoiceUrl);
         if (url && /^https:\/\//.test(url)) { await chrome.tabs.create({ url, active: true }); return { ok: true, openedInTab: true }; }
+        // Kundfaktura: GET customer-invoices/{id}/pdf ger base64 → Blob-URL som visas i PDF-rutan (C2).
+        if (type === 'customer' && Number(id) > 0) {
+          try {
+            await ready();
+            const b64 = await client.getCustomerInvoicePdfBase64(id);
+            const bin = atob(b64);
+            const bytes = new Uint8Array(bin.length);
+            for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+            return { ok: true, dataUrl: URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' })) };
+          } catch (e) {
+            return { ok: false, error: `${e.message || e} – öppna fakturan i Projektportalen.` };
+          }
+        }
         return { ok: false, error: 'PDF kan inte visas i tillägget – öppna fakturan i Projektportalen.' };
       },
+    },
+    // Egenkontroller, dokument och dagbok – bara läsning (C1)
+    kma: {
+      checklists: wrap((pid) => client.getOrderChecklists(pid)),
+      documents: wrap((pid) => client.getOrderDocuments(pid)),
+      diary: wrap((pid) => client.getOrderDiary(pid)),
     },
     dashboard: { counters: wrap(async () => ({})) },
     settings: {
