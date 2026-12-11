@@ -29,6 +29,26 @@
     `^service-orders/${ID}/amounts$`,
     `^service-orders/${ID}/comments/pagination/${ID}/${ID}$`,
     `^deviations/(${ID}|detail/${ID}|comments/${ID})$`,
+    `^deviations/${ID}/comments/pagination/${ID}/${ID}$`,
+    `^project-tasks/exworks/project/${ID}$`,
+    // KMA: egenkontroller, protokoll, dagbok (kartlagt 2026-12-10, avsnitt 11 – bara GET).
+    // Skrivande i samma namnrymd (POST/PUT checklists/logs, projects/diaries …) är INTE med.
+    `^projects/${ID}/checklist/summery$`,
+    `^projects/${ID}/checklists/first-level$`,
+    `^projects/checklists/${ID}$`,
+    `^projects/checklists/${ID}/first-level-children$`,
+    `^projects/checklist-logs/${ID}/details$`,
+    `^checklists/${ID}$`,
+    `^checklists/${ID}/drawings$`,
+    `^${ID}/survey-templates$`,
+    `^projects/diary$`,
+    // Dokument (bara listor; filhanteraren på separat värd tas inte med)
+    `^projectdocuments-groupby-category/${ID}$`,
+    `^projectdocuments/category-groupby-date/${ID}/${ID}$`,
+    // Arbetsplats (portkod/nyckel filtreras bort i MCP-servern)
+    `^service-orders/property/${ID}$`,
+    // Kundfaktura som PDF (JSON-sträng med base64)
+    `^customer-invoices/${ID}/pdf$`,
     // Arbetsyta / klient
     `^workspace/(summary|pipeline|my-projects|to-invoice/projects)$`,
     `^getAllQuantityDisplayedInCounter$`,
