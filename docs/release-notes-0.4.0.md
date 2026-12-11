@@ -9,6 +9,14 @@ MCP-filen för Claude Desktop följer nu med Chrome-tillägget. Öppna **Claude 
 
 ![MCP-sidan](https://raw.githubusercontent.com/oscarjio/pp-planering/main/docs/screenshots/mcp-sidan.png)
 
+### Claude kan läsa mer
+Nya läsverktyg: **egenkontroller**, **protokoll**, **dagbok**, **dokument**, **arbetsplats** och **order_allt** (allt om en order i ett anrop). Portkoder, larmkoder, nyckeluppgifter, personnummer och bankuppgifter filtreras bort innan något når Claude.
+
+### Egenkontroller, dokument och dagbok i orderdetaljen
+Tre nya flikar i OrderPortal-vyns orderdetalj (bara läsning). Kundfakturor öppnas som PDF direkt i vyn.
+
+![Egenkontroller](https://raw.githubusercontent.com/oscarjio/pp-planering/main/docs/screenshots/orderportal-orderdetalj-egenkontroller.png)
+
 ### OrderPortal-vyn är städad inför test
 - Tidsdialogen visar den inloggade användaren (tid rapporteras alltid på dig).
 - Tidslistan visar ordernummer, och godkända rader visas som **Klar**.
@@ -38,6 +46,7 @@ Se [README – Ladda ner](https://github.com/oscarjio/pp-planering#ladda-ner). U
 
 ## Kända begränsningar
 - Skapa/ändra order och kunder görs i Projektportalen.
-- Datum på en befintlig tidrad och befintliga materialrader ändras genom att ta bort och lägga till på nytt.
-- Faktura-PDF visas inte inne i vyn.
+- Datum på en befintlig tidrad och befintliga materialrader kan bara ändras med **Experimentellt** påslaget (AV som standard); annars tar man bort och lägger till på nytt.
+- Egenkontroller, dokument och dagbok kan bara läsas. Dokument öppnas i Projektportalen.
+- Leverantörsfakturor utan länk och sammanslagna lev.faktura-PDF:er visas inte i vyn.
 - Projektportalens API är inofficiellt och kan ändras utan förvarning.

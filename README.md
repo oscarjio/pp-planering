@@ -40,15 +40,16 @@ Steg 2–4 behövs bara om du vill använda Claude. Uppdatera tillägget: packa 
 
 - **Claude Desktop med ett dubbelklick:** MCP-filen följer med tillägget (steg 2–4 ovan). Node behövs inte.
 - **OrderPortal-vyn städad:** tidsdialogen visar inloggad användare, tidslistan visar ordernummer, orderdetaljen visar rätt belopp och knappar, och funktioner som saknas i tillägget säger *Görs i Projektportalen*.
+- **Mer att läsa:** orderdetaljen har flikar för egenkontroller, dokument och dagbok, och kundfakturor öppnas som PDF. Claude har nya verktyg för samma sak plus `order_allt` (allt om en order). Portkoder och nyckeluppgifter når aldrig Claude.
 - **Experimentellt (AV som standard):** byta datum på tidrad och ändra befintlig materialrad. Se [OrderPortal-vyn](#orderportal-vyn).
 
 ### Testa
 
 1. Installera enligt stegen ovan (testbygget från pull requesten).
 2. **Planering:** Uppdatera, öppna ett kort, prova lista/sök/Exportera.
-3. **OrderPortal:** öppna en egen testorder. Lägg till 0,5 h tid, ändra antalet, ta bort raden. Lägg till och ta bort en materialrad. Kontrollera varje steg i Projektportalen.
+3. **OrderPortal:** öppna en egen testorder. Lägg till 0,5 h tid, ändra antalet, ta bort raden. Lägg till och ta bort en materialrad. Kontrollera varje steg i Projektportalen. Titta på flikarna Egenkontroller, Dokument och Dagbok på en order som har sådant, och klicka på en kundfaktura (PDF).
 4. **Experimentellt** (valfritt): slå på under *Experimentellt* i menyn, flytta en provrad till ett annat datum och ändra antal på en egen materialrad. Kontrollera i Projektportalen och stäng av igen.
-5. **Claude:** fråga t.ex. "Vilka ordrar är klara att fakturera?". Be Claude ändra något – den ska svara att den bara kan läsa.
+5. **Claude:** fråga t.ex. "Vilka ordrar är klara att fakturera?" eller "Visa allt om order <nummer>" (kontrollera att portkod inte syns). Be Claude ändra något – den ska svara att den bara kan läsa.
 
 Fel syns som röda rutor i vyn, i sidans konsol (högerklick → Granska → Console) och under PP Planering i `chrome://extensions`.
 
@@ -118,10 +119,10 @@ Minsta budget, timmar per person och vecka, period för takt, kapacitet (antal p
 
 Samma gränssnitt och arbetssätt som OrderPortal-appen, men mot nya Projektportalen och utan egen inloggning.
 
-- **Order**: lista med filter, sortering och detaljvy med tidrader, material, kund- och leverantörsfakturor.
+- **Order**: lista med filter, sortering och detaljvy med tidrader, material, kund- och leverantörsfakturor (kundfaktura öppnas som PDF), egenkontroller, dokument och dagbok (de tre sista bara läsning).
 - **Tidsregistrering**: veckokalender, alla tidkoder (arbetstid, tillägg, frånvaro, ersättning). Lägg till, ändra antal/kommentar och ta bort.
 - **Material**: lägg till via artikelsök/snabbval med pris från orderns prislista, och ta bort rader.
-- Kan inte: skapa eller ändra order och kunder, eller visa faktura-PDF inne i vyn.
+- Kan inte: skapa eller ändra order och kunder, fylla i egenkontroller, skriva i dagboken eller öppna dokument (görs i Projektportalen).
 - **Experimentellt (AV som standard):** under **Experimentellt** längst ner i menyn kan du slå på *byta datum på en tidrad* (arbetstid) och *ändra antal och pris på en befintlig materialrad* (dubbelklicka raden på materialfliken). Formaten är tagna ur Projektportalens egen kod men bara testade mot ett simulerat API, så kontrollera resultatet i Projektportalen. När inställningen är av gör du som tidigare: ta bort raden och lägg in den på nytt.
 - Knappar från original-OrderPortal som inte finns i tillägget är nedtonade och visar **Görs i Projektportalen** vid klick.
 
