@@ -34,6 +34,10 @@ Chrome-tillägg för **Projektportalen** (`new-app.projektportalen.se`) med tre 
 
 Steg 2–4 behövs bara om du vill använda Claude. Uppdatera tillägget: packa upp nya zippen över samma mapp och klicka ↻ i `chrome://extensions`.
 
+## Nytt i 0.5.2
+
+- **Claude kan läsa hela fakturan:** `las_faktura` hämtar kund- eller leverantörsfakturans PDF och läser texten. Inskannade sidor skickas som bilder så att Claude kan läsa dem. Claude ser alltså samma faktura som kunden, och kan stämma av leverantörsfakturor. Bara MCP-filen behöver uppdateras.
+
 ## Nytt i 0.5.1
 
 - **"Denna månad" under Mina order:** ordrar där du har skrivit tid den här månaden eller som skapats den här månaden, med beloppet kvar att fakturera.

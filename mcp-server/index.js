@@ -1,10 +1,13 @@
 #!/usr/bin/env node
 // pp-mcp – read-only MCP-server för Projektportalen.
 // Alla anrop går via Chrome-tillägget och användarens inloggade session.
+// stdout är reserverad för MCP-protokollet: allt som bibliotek skriver med console.* går till stderr.
+for (const k of ['log', 'info', 'warn', 'debug']) console[k] = (...a) => process.stderr.write(a.map(String).join(' ') + '\n');
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
 import { Bridge, loadToken } from './bridge.js';
+import { lasPdf } from './faktura-pdf.js';
 
 const PORT = Number(process.env.PP_MCP_PORT) || 47821;
 const bridge = new Bridge({ port: PORT, token: loadToken() });
@@ -92,13 +95,14 @@ const ID = z.number().int().positive();
 
 // ---------- server ----------
 const server = new McpServer(
-  { name: 'projektportalen', version: '0.5.1' },
+  { name: 'projektportalen', version: '0.5.2' },
   { instructions:
     'Read-only-åtkomst till Projektportalen (projekt, serviceordrar, kundfakturor, leverantörsfakturor, tid, material, kommentarer, tidrapportering, egenkontroller, protokoll, dagbok, dokument, arbetsplats). ' +
     'Data begränsas av den inloggade användarens roll. Inget kan skrivas eller ändras. ' +
     'Börja ofta med `sok` (global sökning) eller `lista_projekt` (mina=true för egna ordrar) för att hitta ProjectId; `order_allt` ger sedan allt om en order i ett anrop; `kundfaktura` tar fakturanummer direkt. ' +
     'För "vilka ordrar ska jag gå igenom/fakturera denna månad": använd `manadsgenomgang` – den ger ofakturerat och förslag (delfaktura?/slutfaktura?) per order. Förslagen är signaler; användaren beslutar och fakturerar i Projektportalen. ' +
     'Användaren ser normalt bara ekonomi på sina egna ordrar; 403 på andras ordrar är väntat. ' +
+    'För frågor om vad en faktura innehåller: `las_faktura` läser hela PDF:en (text, och inskannade sidor som bilder). ' +
     'Portkoder, larmkoder, nyckeluppgifter, personnummer och bankuppgifter filtreras bort och ska inte efterfrågas. ' +
     'Belopp är i SEK. Svara på svenska.' });
 
@@ -526,6 +530,59 @@ tool('order_allt', 'Allt om en order/projekt i ett anrop: översikt, fakturaunde
     const o = { projektId };
     keys.forEach((k, i) => { o[k] = settled(res[i]); });
     return out(utanFildata(o));
+  });
+
+// ---------- läsa fakturans PDF ----------
+async function leverantorsfakturaRad(projektId, nr, id) {
+  const r = await post('project/project-supplier-invoices', { startRow: 0, endRow: 500, rowGroupCols: [], valueCols: [], pivotCols: [], pivotMode: false, groupKeys: [], filterModel: {}, sortModel: [], ProjectId: String(projektId), Keyword: '' });
+  const rows = r.Rows || [];
+  const hit = rows.find((x) => (id && Number(x.InvoiceId) === Number(id)) || (nr != null && (String(x.InvoiceNumber) === String(nr) || String(x.GivenNumber) === String(nr))));
+  return { hit, rows };
+}
+async function kundfakturaId(nr, projektId) {
+  const { rows } = await invoicePage(String(nr), 50);
+  const hit = rows.find((x) => String(x.InvoiceNumber) === String(nr));
+  if (hit) return hit.CustomerInvoiceId;
+  if (projektId) {
+    const rader = await Promise.allSettled([finRows(projektId, 'material'), finRows(projektId, 'time')]);
+    return rader.flatMap((p) => (p.status === 'fulfilled' ? p.value.Rows || [] : []))
+      .find((x) => String(x.InvoiceNumber) === String(nr) && Number(x.CustomerInvoiceId) > 0)?.CustomerInvoiceId;
+  }
+  return undefined;
+}
+const b64ur = (v) => String((v && typeof v === 'object' ? (v.Bytes || v.bytes || v.FileContents) : v) || '').replace(/^"|"$/g, '').replace(/\s+/g, '');
+
+tool('las_faktura', 'Läser HELA fakturan (PDF) – kund- eller leverantörsfaktura. Digitala sidor ger texten; inskannade sidor skickas som bilder så att du kan läsa dem (OCR). Sätt visaSidor=true för att även få sidbilder när sidan har text (t.ex. för att se layout, stämplar eller handskrivet). Leverantörsfaktura: ange projektId och fakturanummer (leverantörens nr eller löpnummer/GivenNumber). Kundfaktura: ange fakturanummer (och projektId om den inte hittas). Personnummer och kontonummer maskeras i texten.',
+  {
+    typ: z.enum(['leverantor', 'kund']),
+    fakturanummer: z.union([z.string(), z.number()]).optional(),
+    projektId: ID.optional(),
+    fakturaId: ID.optional().describe('InvoiceId (leverantör) eller CustomerInvoiceId (kund) om du har det'),
+    visaSidor: z.boolean().optional().describe('Skicka sidbilder även för sidor med text'),
+  },
+  async ({ typ, fakturanummer, projektId, fakturaId, visaSidor = false }) => {
+    let b64, meta;
+    if (typ === 'leverantor') {
+      if (!projektId) throw new Error('Ange projektId för leverantörsfakturor (de hämtas via ordern).');
+      if (fakturanummer == null && !fakturaId) throw new Error('Ange fakturanummer eller fakturaId');
+      const { hit, rows } = await leverantorsfakturaRad(projektId, fakturanummer, fakturaId);
+      if (!hit) return out({ hittades: false, kandidater: rows.slice(0, 20).map((x) => ({ leverantor: x.Name, nr: x.InvoiceNumber, lopnr: x.GivenNumber, datum: d10(x.InvoiceDate), kr: x.AmountDecimal })) });
+      meta = { typ: 'leverantörsfaktura', leverantor: hit.Name, nr: hit.InvoiceNumber, lopnr: hit.GivenNumber, datum: d10(hit.InvoiceDate), forfaller: d10(hit.DueDate), kr: hit.AmountDecimal, betald: hit.PaidInFull };
+      if (!(Number(hit.IntegrationInformationId) > 0) || hit.GivenNumber == null) throw new Error('Leverantörsfakturan saknar Fortnox-koppling – PDF:en finns bara i Projektportalen.');
+      b64 = b64ur(await post('integrations/clients/fortnox/supplierinvoices/pdf', { FortnoxId: Number(hit.IntegrationInformationId), GivenNumber: String(hit.GivenNumber) }));
+    } else {
+      const id = fakturaId || (fakturanummer != null ? await kundfakturaId(fakturanummer, projektId) : undefined);
+      if (!id) return out({ hittades: false, tips: projektId ? 'Kundfakturan hittades inte.' : 'Ange projektId om fakturan inte syns i fakturalistan.' });
+      meta = { typ: 'kundfaktura', fakturaId: id, nr: fakturanummer };
+      b64 = b64ur(await get(`customer-invoices/${id}/pdf`));
+    }
+    if (!b64.startsWith('JVBER')) throw new Error('Svaret innehöll ingen PDF');
+    const pdf = await lasPdf(Buffer.from(b64, 'base64'), { visaSidor });
+    const content = [{ type: 'text', text: JSON.stringify({ ...meta, antalSidor: pdf.antalSidor,
+      sidor: pdf.sidor.map((s) => ({ sida: s.sida, typ: s.typ, text: s.text || undefined, bilder: s.bilder?.length || undefined, not: s.not })),
+      obs: pdf.sidor.some((s) => s.bilder) ? 'Sidbilderna följer nedan. Text i bilderna är inte maskerad – återge inte personnummer eller kontonummer.' : undefined }, null, 1) }];
+    for (const s of pdf.sidor) for (const b of s.bilder || []) content.push({ type: 'image', data: b.toString('base64'), mimeType: 'image/png' });
+    return { content };
   });
 
 tool('las_api', 'Avancerat: läs valfri endpoint som finns i read-only-allowlisten (sökväg utan "api/", t.ex. "projects/123/calculation-history"). Allt utanför listan blockeras.',

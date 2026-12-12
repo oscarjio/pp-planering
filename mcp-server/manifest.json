@@ -3,7 +3,7 @@
   "manifest_version": "0.3",
   "name": "pp-mcp",
   "display_name": "Projektportalen (PP Planering)",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "description": "Läs projekt, order, fakturor, material, tid, kommentarer, egenkontroller, dokument, dagbok och arbetsplats i Projektportalen via din inloggning i Chrome. Månadsgenomgång av egna ordrar med fakturaunderlag. Endast läsning.",
   "long_description": "Kräver Chrome-tillägget PP Planering med MCP-bryggan påslagen och en inloggad Projektportalen-flik. Alla anrop går via tillägget och din session; servern har ingen egen inloggning och kan inte skriva något. Personnummer, bankuppgifter, portkoder och nyckeluppgifter filtreras bort innan data når Claude.",
   "author": {
@@ -107,6 +107,10 @@
     {
       "name": "order_allt",
       "description": "Allt om en order/projekt i ett anrop: översikt, fakturaunderlag (ofakturerat), ekonomi, kommentarer, tidrader, material, kund- och leverantörsfakturor, ÄTA, egenkontroller, protokoll, dokument, dagboksdatum och arbetsplats. Delar som inte går att läsa (t.ex. saknad behörighet) visas som { fel }."
+    },
+    {
+      "name": "las_faktura",
+      "description": "Läser HELA fakturan (PDF) – kund- eller leverantörsfaktura. Digitala sidor ger texten; inskannade sidor skickas som bilder så att du kan läsa dem (OCR). Sätt visaSidor=true för att även få sidbilder när sidan har text (t.ex. för att se layout, stämplar eller handskrivet). Leverantörsfaktura: ange projektId och fakturanummer (leverantörens nr eller löpnummer/GivenNumber). Kundfaktura: ange fakturanummer (och projektId om den inte hittas). Personnummer och kontonummer maskeras i texten."
     },
     {
       "name": "las_api",

@@ -60,6 +60,7 @@ Bygga själv: `scripts/build-mcpb.sh` → `dist/PP-MCP-x.y.z.mcpb`, `dist/PP-MCP
 | `projekt_kommentarer` | Kommentarer på ordern |
 | `projekt_ekonomi` | Tid-, material-, leverantörsfaktura- och kundfakturarader för ett projekt |
 | `kundfakturor` | Sök kundfakturor, filtrera obetald/förfallen/kredit |
+| `las_faktura` | **Läser hela fakturan (PDF)**, kund- eller leverantörsfaktura: texten från digitala sidor, och inskannade sidor som bilder som Claude läser. `visaSidor: true` ger sidbilder även när det finns text. Personnummer och kontonummer maskeras i texten |
 | `kundfaktura` | Full faktura (via fakturanummer) med fakturerade tid- och materialrader; ange `projektId` för fakturor som inte syns i fakturalistan |
 | `att_fakturera` | Projekt redo att fakturera |
 | `tidrapportering` | Vem har och vem har inte rapporterat tid (standard: förra veckan) |
@@ -75,6 +76,8 @@ Bygga själv: `scripts/build-mcpb.sh` → `dist/PP-MCP-x.y.z.mcpb`, `dist/PP-MCP
 
 ## Exempelfrågor
 
+- "Kunden frågar om faktura 2130 – vad står det på den?"
+- "Kontrollera Ahlsell-fakturan på 41634 – stämmer den mot materialraderna?"
 - "Vilka ordrar har jag liggandes denna månad som jag behöver gå igenom?"
 - "Vilka av mina ordrar ska slutfaktureras och vilka ska delfaktureras?"
 - "Kunden ringer om faktura 10234 – vad är den för något?"

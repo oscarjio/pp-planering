@@ -69,13 +69,33 @@ function svar(method, p, query, body) {
   };
   if (p === 'search') return [{ Document: { Type: 'Project', ProjectId: '11', ProjectCommentId: '0', InvoiceId: '0', Number: '5011', Name: 'Pågående testjobb' } }];
   if (p === 'customerInvoices-paging') return { TotalCount: 0, CustomerInvoices: [] };
+  if (p === 'project/project-supplier-invoices') return { Rows: [{ InvoiceId: 5, Name: 'Skanngrossist AB', InvoiceNumber: 'S-1', GivenNumber: '42', IntegrationInformationId: 9, AmountDecimal: 100 },
+    { InvoiceId: 6, Name: 'Utan koppling AB', InvoiceNumber: 'U-1', GivenNumber: '43', IntegrationInformationId: 0 }] };
+  if (p === 'integrations/clients/fortnox/supplierinvoices/pdf') return { Bytes: body.GivenNumber === '42' ? PDF_SKANN : '' };
+  if (p === 'customer-invoices/77/pdf') return JSON.stringify(PDF_TEXT);
   if (p === 'customerInvoices/77') return { CustomerInvoiceId: 77, InvoiceNumber: '9001', InvoiceDate: forra + 'T00:00:00' };
   if (/^projects\/11\//.test(p) || /^service-orders\//.test(p) || /^project-tasks\//.test(p) || /^11\//.test(p) || /^projectdocuments/.test(p)) return [];
   return {};
 }
 
+// Påhittade fakturor som PDF: en digital (text) och en "inskannad" (bara en bild)
+let PDF_TEXT, PDF_SKANN;
+async function skapaPdf() {
+  const { PDFDocument, StandardFonts } = await import(pathToFileURL(req.resolve('pdf-lib')).href);
+  const { PNG } = req('pngjs');
+  const a = await PDFDocument.create(); const f = await a.embedFont(StandardFonts.Helvetica);
+  a.addPage().drawText('FAKTURA 9001\nTestkund AB\nArbete 4 h  2 000,00 kr\nKund pnr 850101-1234\nBankgiro: 123-4567\nAtt betala: 2 500,00 kr', { x: 50, y: 700, size: 12, font: f, lineHeight: 16 });
+  PDF_TEXT = Buffer.from(await a.save()).toString('base64');
+  const img = new PNG({ width: 800, height: 400 });
+  for (let i = 0; i < img.data.length; i += 4) { const x = (i / 4) % 800; img.data[i] = img.data[i + 1] = img.data[i + 2] = x % 40 < 20 ? 30 : 230; img.data[i + 3] = 255; }
+  const b = await PDFDocument.create(); const pg = b.addPage([800, 400]);
+  pg.drawImage(await b.embedPng(PNG.sync.write(img)), { x: 0, y: 0, width: 800, height: 400 });
+  PDF_SKANN = Buffer.from(await b.save()).toString('base64');
+}
+
 let client, ext, transport;
 before(async () => {
+  await skapaPdf();
   const { Client } = await sdk('client/index.js');
   const { StdioClientTransport } = await sdk('client/stdio.js');
   transport = new StdioClientTransport({ command: process.execPath, args: [path.join(root, 'mcp-server', 'index.js')], env: { ...process.env, PP_MCP_PORT: String(PORT), PP_MCP_TOKEN: TOKEN }, stderr: 'ignore' });
@@ -184,6 +204,30 @@ test('allowlist: leverantörsfaktura-PDF får läsas, annat under integrations b
   assert.ok(A.checkRead('POST', 'integrations/clients/fortnox/supplierinvoices'));
   assert.ok(A.checkRead('POST', 'integrations/clients/fortnox/supplierinvoices/pdf/x'));
   assert.ok(A.checkRead('GET', 'integrations/clients/fortnox/supplierinvoices/pdf'));
+});
+
+test('las_faktura: kundfaktura som text, personnummer och bankgiro maskerade', async () => {
+  const r = await client.callTool({ name: 'las_faktura', arguments: { typ: 'kund', fakturanummer: '9001', projektId: 11 } });
+  assert.ok(!r.isError, r.content?.[0]?.text);
+  const j = JSON.parse(r.content[0].text);
+  const text = j.sidor[0].text;
+  assert.match(text, /Att betala: 2 500,00 kr/);
+  assert.ok(!text.includes('850101-1234') && text.includes('[personnummer]'));
+  assert.ok(!text.includes('123-4567') && /Bankgiro: \[kontonummer\]/.test(text));
+  assert.equal(r.content.length, 1, 'digital sida ger ingen bild');
+});
+
+test('las_faktura: inskannad leverantörsfaktura ger sidbild', async () => {
+  const r = await client.callTool({ name: 'las_faktura', arguments: { typ: 'leverantor', projektId: 11, fakturanummer: '42' } });
+  assert.ok(!r.isError, r.content?.[0]?.text);
+  const j = JSON.parse(r.content[0].text);
+  assert.equal(j.leverantor, 'Skanngrossist AB');
+  assert.equal(j.sidor[0].typ, 'inskannad');
+  const img = r.content.find((c) => c.type === 'image');
+  assert.ok(img && img.mimeType === 'image/png');
+  assert.equal(Buffer.from(img.data, 'base64').subarray(1, 4).toString(), 'PNG');
+  const u = await call('las_faktura', { typ: 'leverantor', projektId: 11, fakturanummer: 'U-1' });
+  assert.match(u.fel, /Fortnox-koppling/);
 });
 
 test('skrivning blockeras i servern innan något skickas', async () => {
