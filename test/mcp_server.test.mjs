@@ -25,6 +25,7 @@ const tidrad = (projektId, datum, h, extra = {}) => ({ ProjectId: projektId, Pro
 const ORDRAR = [
   { ProjectId: 11, ProjectNumber: 5011, ProjectName: 'Pågående testjobb', StatusName: 'Pågående', ProjectStatusCode: 'ACTIVE', ProjectType: 2, CustomerName: 'Testkund AB', ProjectManager: 'Test Ledare', TeamLeader: 'Test Person', EndDate: '2099-01-01T00:00:00', PriceTypeName: 'Serviceorder', TimeRecordsTotal: 0 },
   { ProjectId: 12, ProjectNumber: 5012, ProjectName: 'Färdigt testjobb', StatusName: 'Att fakturera', ProjectStatusCode: 'INVOICE', ProjectType: 2, CustomerName: 'Annan Kund AB', EndDate: '2000-01-01T00:00:00' },
+  { ProjectId: 14, ProjectNumber: 5014, ProjectName: 'Litet jobb klart', StatusName: 'Öppna', ProjectStatusCode: 'OPEN', ProjectType: 2, CustomerName: 'Testkund AB', TeamLeader: ' ', EndDate: '2000-01-02T00:00:00' },
   { ProjectId: 13, ProjectNumber: 5013, ProjectName: 'Annans order', StatusName: 'Pågående', ProjectStatusCode: 'ACTIVE', ProjectType: 2, CustomerName: 'Tredje AB' },
 ];
 const FIN = {
@@ -38,6 +39,7 @@ const FIN = {
       { Name: 'Grossist AB', InvoiceNumber: 'L0', Amount: 100, AmountWithMarkup: 115, IsOnCustomerInvoice: true, Cancelled: 'false' },
       { Name: 'Glömd AB', InvoiceNumber: 'L9', Amount: 50, AmountWithMarkup: 60, IsOnCustomerInvoice: false, Cancelled: 'false' }],
   },
+  14: { time: [{ Quantity: 1, SaleTotal: 600, Invoiced: false, Approved: false, ReportDate: dagI(1) }], material: [], invoices: [], 'supplier-invoices': [] },
   12: { time: [{ Quantity: 3, SaleTotal: 1500, Invoiced: false, ReportDate: dagI(1) }], material: [], invoices: [], 'supplier-invoices': [] },
 };
 const requests = [];
@@ -46,7 +48,7 @@ function svar(method, p, query, body) {
   if (p === 'time-manage') {
     return { AllUsersReportTime: [
       { UserId: 2002, UserName: 'Någon Annan', UserActualTimeList: [{ ...tidrad(13, dagI(1), 8), UserId: 2002 }] },
-      { UserId: ME, UserName: 'Test Person', UserActualTimeList: [tidrad(11, dagI(1), 4), tidrad(12, dagI(1), 3)] },
+      { UserId: ME, UserName: 'Test Person', UserActualTimeList: [tidrad(11, dagI(1), 4), tidrad(12, dagI(1), 3), tidrad(14, dagI(1), 1)] },
     ] };
   }
   if (p === 'projects/list') return { Rows: ORDRAR.filter((x) => !body.Keyword || String(x.ProjectNumber).includes(body.Keyword)) };
@@ -112,8 +114,12 @@ test('alla verktyg är märkta read-only', async () => {
 
 test('manadsgenomgang: bara mina ordrar med tid, rätt ofakturerat och förslag', async () => {
   const r = await call('manadsgenomgang');
-  assert.equal(r.antalOrdrar, 2, 'annans order (13) ska inte med');
-  assert.equal(r.minTidTotalt, 7);
+  assert.equal(r.antalOrdrar, 3, 'annans order (13) ska inte med');
+  assert.equal(r.minTidTotalt, 8);
+  const o14 = r.ordrar.find((x) => x.projektId === 14);
+  assert.equal(o14.forslag, 'slutfaktura?', 'slutdatum passerat + ofakturerat');
+  assert.equal(o14.arbetsledare, undefined, 'tomt namn ska bort');
+  assert.ok(o14.signaler.includes('1 tidrad ej godkänd'));
   const o12 = r.ordrar.find((x) => x.projektId === 12);
   const o11 = r.ordrar.find((x) => x.projektId === 11);
   assert.equal(o12.forslag, 'slutfaktura?');
@@ -125,13 +131,13 @@ test('manadsgenomgang: bara mina ordrar med tid, rätt ofakturerat och förslag'
   assert.ok(o11.signaler.some((s) => /saknar materialrad/.test(s)));
   assert.equal(o11.underlag.kundfakturor.senaste.nr, '9001');
   assert.equal(o11.forslag, 'delfaktura?');
-  assert.ok(o11.signaler.some((s) => /ej godkända/.test(s)));
+  assert.ok(o11.signaler.some((s) => /ej godkänd/.test(s)));
   assert.equal(o11.attFaktureraEnligtPortalen, 3420);
 });
 
 test('manadsgenomgang: ordrar utan ekonomibehörighet markeras', async () => {
   const r = await call('manadsgenomgang', { omfang: 'mina_ordrar' });
-  assert.equal(r.antalOrdrar, 3);
+  assert.equal(r.antalOrdrar, 4);
   const o13 = r.ordrar.find((x) => x.projektId === 13);
   assert.equal(o13.forslag, 'ekonomi ej läsbar');
   assert.match(o13.underlag.fel, /ekonomibehörighet/);
@@ -170,6 +176,14 @@ test('kundfaktura: faktura utanför fakturalistan hittas via projektId', async (
   const r2 = await call('kundfaktura', { fakturanummer: '9001' });
   assert.equal(r2.hittades, false);
   assert.match(r2.tips, /projektId/);
+});
+
+test('allowlist: leverantörsfaktura-PDF får läsas, annat under integrations blockeras', () => {
+  const A = req(path.join(root, 'extension', 'allowlist.js'));
+  assert.equal(A.checkRead('POST', 'integrations/clients/fortnox/supplierinvoices/pdf'), null);
+  assert.ok(A.checkRead('POST', 'integrations/clients/fortnox/supplierinvoices'));
+  assert.ok(A.checkRead('POST', 'integrations/clients/fortnox/supplierinvoices/pdf/x'));
+  assert.ok(A.checkRead('GET', 'integrations/clients/fortnox/supplierinvoices/pdf'));
 });
 
 test('skrivning blockeras i servern innan något skickas', async () => {

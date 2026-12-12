@@ -34,6 +34,11 @@ Chrome-tillägg för **Projektportalen** (`new-app.projektportalen.se`) med tre 
 
 Steg 2–4 behövs bara om du vill använda Claude. Uppdatera tillägget: packa upp nya zippen över samma mapp och klicka ↻ i `chrome://extensions`.
 
+## Nytt i 0.5.1
+
+- **Leverantörsfakturor öppnas som PDF** i OrderPortal-vyn. De hämtas nu via Projektportalens Fortnox-integration, så felet "access-token eller client-secret saknas" försvinner.
+- Månadsgenomgången föreslår **slutfaktura** när slutdatumet har passerat och det finns ofakturerat, plus småfixar i texten.
+
 ## Nytt i 0.5.0
 
 - **Månadsgenomgång för Claude:** fråga *"Vilka ordrar har jag liggandes denna månad som jag behöver gå igenom?"*. Claude (`manadsgenomgang`) listar ordrarna du skrivit tid på, med ofakturerad tid och material, senaste faktura, ej godkända tidrader och förslag: delfaktura, slutfaktura eller inget att fakturera. Beloppen stämmer med Projektportalens *Att fakturera*.

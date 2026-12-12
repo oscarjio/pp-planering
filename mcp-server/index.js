@@ -92,7 +92,7 @@ const ID = z.number().int().positive();
 
 // ---------- server ----------
 const server = new McpServer(
-  { name: 'projektportalen', version: '0.5.0' },
+  { name: 'projektportalen', version: '0.5.1' },
   { instructions:
     'Read-only-åtkomst till Projektportalen (projekt, serviceordrar, kundfakturor, leverantörsfakturor, tid, material, kommentarer, tidrapportering, egenkontroller, protokoll, dagbok, dokument, arbetsplats). ' +
     'Data begränsas av den inloggade användarens roll. Inget kan skrivas eller ändras. ' +
@@ -134,7 +134,8 @@ async function projektLista(sok = '') {
   return r.Rows || [];
 }
 const listRad = (x) => ({
-  ...pick(x, ['ProjectId', 'ProjectNumber', 'ProjectName', 'StatusName', 'ProjectStatusCode', 'CustomerName', 'CustomerNumber', 'ProjectManager', 'TeamLeader', 'PriceTypeName', 'DeviationCount']),
+  ...pick(x, ['ProjectId', 'ProjectNumber', 'ProjectName', 'StatusName', 'ProjectStatusCode', 'CustomerName', 'CustomerNumber', 'PriceTypeName', 'DeviationCount']),
+  ProjectManager: x.ProjectManager?.trim() || undefined, TeamLeader: x.TeamLeader?.trim() || undefined,
   Typ: typNamn(x.ProjectType), StartDate: d10(x.StartDate), EndDate: d10(x.EndDate),
   senastFakturerad: d10(x.SendInvoiceDate), fakturautkast: x.HasDraftInvoice || undefined,
 });
@@ -414,16 +415,19 @@ function signaler(o, idag) {
   const dagar = senast ? dagarMellan(senast, idag) : null;
   if (o.statusKod === 'INVOICE') s.push('Status "Att fakturera" – redo för slutfaktura');
   if (u.fel) s.push(u.fel);
+  const passerat = !!(o.slutdatum && o.slutdatum < idag && !['INVOICE', 'COMPLETED', 'CLOSED'].includes(o.statusKod));
   if (ofakt > 0 && dagar !== null && dagar >= 14) s.push(`Ofakturerat ${ofakt} kr och ingen ny tid på ${dagar} dagar – klar? Slutfaktura`);
+  else if (ofakt > 0 && passerat) s.push(`Ofakturerat ${ofakt} kr och slutdatum ${o.slutdatum} har passerat – klar? Slutfaktura`);
   else if (ofakt > 0) s.push(`Pågår med ofakturerat ${ofakt} kr – delfaktura?`);
-  if (o.slutdatum && o.slutdatum < idag && !['INVOICE', 'COMPLETED', 'CLOSED'].includes(o.statusKod)) s.push(`Slutdatum ${o.slutdatum} har passerat`);
-  if (u.tid?.ejGodkandaRader) s.push(`${u.tid.ejGodkandaRader} tidrader ej godkända`);
+  if (passerat && !(ofakt > 0)) s.push(`Slutdatum ${o.slutdatum} har passerat`);
+  const ej = u.tid?.ejGodkandaRader;
+  if (ej) s.push(`${ej} ${ej === 1 ? 'tidrad' : 'tidrader'} ej godkända`.replace('1 tidrad ej godkända', '1 tidrad ej godkänd'));
   if (u.leverantorsfakturor?.utanMaterialrad) s.push(`${u.leverantorsfakturor.utanMaterialrad} leverantörsfaktura(or) saknar materialrad och är inte vidarefakturerade`);
   if (o.fakturautkast) s.push('Fakturautkast finns redan');
   if (!s.length) s.push('Inget ofakturerat');
   let forslag = 'kontrollera';
   if (u.fel) forslag = 'ekonomi ej läsbar';
-  else if (o.statusKod === 'INVOICE' || (ofakt > 0 && dagar !== null && dagar >= 14)) forslag = 'slutfaktura?';
+  else if (o.statusKod === 'INVOICE' || (ofakt > 0 && ((dagar !== null && dagar >= 14) || passerat))) forslag = 'slutfaktura?';
   else if (ofakt > 0) forslag = 'delfaktura?';
   else if (!u.tid?.ejGodkandaRader && !u.leverantorsfakturor?.utanMaterialrad) forslag = 'inget att fakturera';
   return { forslag, signaler: s };
@@ -471,7 +475,7 @@ tool('manadsgenomgang', 'Mina ordrar att gå igenom för en period (standard: in
       const o = {
         projektId: id, nr: l.ProjectNumber, namn: l.ProjectName || minaRader.find((x) => x.ProjectId === id)?.ProjectName,
         kund: l.CustomerName || minaRader.find((x) => x.ProjectId === id)?.CustomerName, status: l.StatusName, statusKod: l.ProjectStatusCode,
-        typ: l.PriceTypeName, projektledare: l.ProjectManager, arbetsledare: l.TeamLeader,
+        typ: l.PriceTypeName, projektledare: l.ProjectManager?.trim() || undefined, arbetsledare: l.TeamLeader?.trim() || undefined,
         slutdatum: d10(l.EndDate), senastFakturerad: d10(l.SendInvoiceDate), fakturautkast: l.HasDraftInvoice || a?.HasDraftInvoice || undefined,
         minTidIPerioden: p ? { timmar: r2(p.timmar), dagar: p.dagar.size, kommentarer: p.kommentarer } : undefined,
         attFaktureraEnligtPortalen: a ? a.Total : undefined,

@@ -85,6 +85,8 @@
     `^project/project-supplier-invoices$`,
     `^customerInvoices-paging$`,
     `^customers-paging$`,
+    // Leverantörsfakturans PDF via Fortnox-integrationen (läser bara: { FortnoxId, GivenNumber } → { Bytes })
+    `^integrations/clients/fortnox/supplierinvoices/pdf$`,
   ]);
 
   const WRITE_POST = rx([

@@ -363,17 +363,35 @@
       customer: wrap((pid, args) => client.getOrderCustomerInvoices(pid, args)),
       supplier: wrap((pid, args) => client.getOrderSupplierInvoices(pid, args)),
       pdf: async (id, type, meta) => {
-        const url = meta && (meta.fileUrl || meta.SupplierInvoiceUrl || meta.supplierInvoiceUrl);
-        if (url && /^https:\/\//.test(url)) { await chrome.tabs.create({ url, active: true }); return { ok: true, openedInTab: true }; }
+        const toBlobUrl = (b64) => {
+          const bin = atob(b64);
+          const bytes = new Uint8Array(bin.length);
+          for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+          return URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
+        };
+        // Leverantörsfaktura: PDF via Projektportalens Fortnox-integration (samma som webbappen och mobilappen).
+        // Radens SupplierInvoiceUrl pekar mot api.fortnox.se och kräver Fortnox-nycklar – den går inte att öppna.
+        const fortnoxId = Number(meta && (meta.integrationInformationId ?? meta.IntegrationInformationId));
+        const given = meta && (meta.givenNumber ?? meta.GivenNumber);
+        if (type === 'supplier' && fortnoxId > 0 && given != null && given !== '') {
+          try {
+            await ready();
+            const b64 = await client.getSupplierInvoicePdfBase64(fortnoxId, given);
+            return { ok: true, dataUrl: toBlobUrl(b64) };
+          } catch (e) {
+            return { ok: false, error: `${e.message || e} – öppna fakturan i Projektportalen.` };
+          }
+        }
+        const url = [meta && meta.fileUrl, meta && meta.invoiceFileUrl, meta && (meta.SupplierInvoiceUrl || meta.supplierInvoiceUrl)]
+          .find((u) => typeof u === 'string' && /^https:\/\//.test(u) && !/fortnox\.se/i.test(u));
+        if (url) { await chrome.tabs.create({ url, active: true }); return { ok: true, openedInTab: true }; }
+        if (type === 'supplier') return { ok: false, error: 'Leverantörsfakturan saknar Fortnox-koppling – öppna den i Projektportalen.' };
         // Kundfaktura: GET customer-invoices/{id}/pdf ger base64 → Blob-URL som visas i PDF-rutan (C2).
         if (type === 'customer' && Number(id) > 0) {
           try {
             await ready();
             const b64 = await client.getCustomerInvoicePdfBase64(id);
-            const bin = atob(b64);
-            const bytes = new Uint8Array(bin.length);
-            for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-            return { ok: true, dataUrl: URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' })) };
+            return { ok: true, dataUrl: toBlobUrl(b64) };
           } catch (e) {
             return { ok: false, error: `${e.message || e} – öppna fakturan i Projektportalen.` };
           }

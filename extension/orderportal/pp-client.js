@@ -519,6 +519,16 @@ class ProjektportalenClient {
   }
 
   /** Kundfaktura som PDF: API:et svarar med en JSON-sträng med base64. Returnerar base64-strängen. */
+  /** Leverantörsfakturans PDF via Fortnox-integrationen → base64. Läsande POST (finns i läs-listan). */
+  async getSupplierInvoicePdfBase64(fortnoxId, givenNumber) {
+    const r = await this._request('POST', '/integrations/clients/fortnox/supplierinvoices/pdf', {
+      body: { FortnoxId: Number(fortnoxId), GivenNumber: String(givenNumber) },
+    });
+    const b64 = String((r && (r.Bytes || r.bytes || r.FileContents)) || '').replace(/\s+/g, '');
+    if (!/^JVBER/.test(b64)) throw new Error('Svaret innehöll ingen PDF');
+    return b64;
+  }
+
   async getCustomerInvoicePdfBase64(invoiceId) {
     let r = await this._request('GET', `/customer-invoices/${Number(invoiceId)}/pdf`);
     for (let i = 0; i < 2 && typeof r === 'string' && r.trim().startsWith('"'); i++) { try { r = JSON.parse(r); } catch { break; } }
