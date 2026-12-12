@@ -1,0 +1,144 @@
+{
+  "$schema": "https://raw.githubusercontent.com/modelcontextprotocol/mcpb/main/schemas/mcpb-manifest-v0.3.schema.json",
+  "manifest_version": "0.3",
+  "name": "pp-mcp",
+  "display_name": "Projektportalen (PP Planering)",
+  "version": "0.4.0",
+  "description": "Läs projekt, order, fakturor, material, tid, kommentarer, egenkontroller, dokument, dagbok och arbetsplats i Projektportalen via din inloggning i Chrome. Endast läsning.",
+  "long_description": "Kräver Chrome-tillägget PP Planering med MCP-bryggan påslagen och en inloggad Projektportalen-flik. Alla anrop går via tillägget och din session; servern har ingen egen inloggning och kan inte skriva något. Personnummer, bankuppgifter, portkoder och nyckeluppgifter filtreras bort innan data når Claude.",
+  "author": {
+    "name": "oscarjio",
+    "url": "https://github.com/oscarjio"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/oscarjio/pp-planering"
+  },
+  "homepage": "https://github.com/oscarjio/pp-planering",
+  "documentation": "https://github.com/oscarjio/pp-planering/blob/main/mcp-server/README.md",
+  "icon": "icon.png",
+  "server": {
+    "type": "node",
+    "entry_point": "index.js",
+    "mcp_config": {
+      "command": "node",
+      "args": [
+        "${__dirname}/index.js"
+      ],
+      "env": {
+        "PP_MCP_TOKEN": "${user_config.token}",
+        "PP_MCP_PORT": "${user_config.port}"
+      }
+    }
+  },
+  "tools": [
+    {
+      "name": "status",
+      "description": "Visar om MCP-servern är ansluten till Chrome-tillägget och om användaren är inloggad."
+    },
+    {
+      "name": "sok",
+      "description": "Global sökning i Projektportalen (samma som Ctrl+K): projekt, serviceordrar, kommentarer, ÄTA, avvikelser, fakturor m.m. Ger ProjectId/InvoiceId att använda i andra verktyg."
+    },
+    {
+      "name": "lista_projekt",
+      "description": "Listar projekt och serviceordrar med status, kund, projektledare, datum och upparbetat (tid/material i kr). Filtrering sker på fritext, status, typ och projektledare."
+    },
+    {
+      "name": "projekt_oversikt",
+      "description": "Översikt för ett projekt/serviceorder: beskrivning, datum, budget vs utfall i timmar, ekonomi (normal/ÄTA/avvikelse), åtgärder och försenade att-göra, moment och personal."
+    },
+    {
+      "name": "projekt_kommentarer",
+      "description": "Läser kommentarer/anteckningar på en serviceorder eller ett projekt (nyast först)."
+    },
+    {
+      "name": "projekt_ekonomi",
+      "description": "Rader från projektets ekonomiflikar: \"tid\" (tidrader), \"material\" (inköp/material med inköps- och försäljningspris, fakturerat ja/nej), \"leverantorsfakturor\" (leverantör, belopp, betald, vidarefakturerad), \"kundfakturor\". Kräver ekonomibehörighet på projektet."
+    },
+    {
+      "name": "kundfakturor",
+      "description": "Söker och listar kundfakturor (alla flikar). Filtrera på fritext (kund, fakturanummer, projekt) och status. \"obetald\"/\"forfallen\" bygger på TotalToPay > 0 resp. förfallodatum passerat."
+    },
+    {
+      "name": "kundfaktura",
+      "description": "Full detalj för en kundfaktura: kund, referenser, belopp, moms, ROT, samt fakturerade tidrader, materialrader och betalplansrader per projekt. Ange fakturanummer (som kunden ser) eller CustomerInvoiceId."
+    },
+    {
+      "name": "att_fakturera",
+      "description": "Projekt/serviceordrar som är redo att fakturera (arbetsytans \"Att fakturera\"): ofakturerade rader, förfallna betalplaner och om utkast finns."
+    },
+    {
+      "name": "tidrapportering",
+      "description": "Vem har rapporterat tid och inte under en period (standard: förra veckan mån–sön). Ger per person totalt, per projekt, frånvaro, godkännande och vilka vardagar som saknar rapport. Visar bara de personer användarens roll får se."
+    },
+    {
+      "name": "risk_oversikt",
+      "description": "Budget vs utfall i timmar för alla projekt (riskpoäng, ÄTA/avvikelser, förbrukning i %). Bra för \"vilka projekt drar över?\"."
+    },
+    {
+      "name": "avvikelse",
+      "description": "Detalj och kommentarer för en avvikelse (DeviationId från sök)."
+    },
+    {
+      "name": "egenkontroller",
+      "description": "Egenkontroller (KMA) på ett projekt/serviceorder: räknare (totalt, klara, ej klara, ej relevanta, kontrollerade) och listan på första nivån. Ange egenkontrollId för att läsa en egenkontroll med svar och signeringar."
+    },
+    {
+      "name": "protokoll",
+      "description": "Protokoll (KMA-enkäter) på ett projekt/serviceorder: namn, nummer, om det är ifyllt, senast ändrat och av vem."
+    },
+    {
+      "name": "dagbok",
+      "description": "Dagbok på ett projekt/serviceorder. Utan datum: vilka datum som har poster. Med datum (ÅÅÅÅ-MM-DD): dagens poster."
+    },
+    {
+      "name": "dokument",
+      "description": "Dokument och bilder på ett projekt/serviceorder, grupperade per kategori (bara namn, datum och typ – filinnehåll hämtas inte). Ange kategoriId för en kategori per datum."
+    },
+    {
+      "name": "arbetsplats",
+      "description": "Arbetsplatsen för en serviceorder/projekt: fastighetsbeteckning, adress, lägenhet, kund, kontaktperson, anteckningar och koordinater. Portkod, larmkod och nyckeluppgifter visas aldrig."
+    },
+    {
+      "name": "order_allt",
+      "description": "Allt om en order/projekt i ett anrop: översikt, ekonomi, kommentarer, tidrader, material, kund- och leverantörsfakturor, ÄTA, egenkontroller, protokoll, dokument, dagboksdatum och arbetsplats. Delar som inte går att läsa (t.ex. saknad behörighet) visas som { fel }."
+    },
+    {
+      "name": "las_api",
+      "description": "Avancerat: läs valfri endpoint som finns i read-only-allowlisten (sökväg utan \"api/\", t.ex. \"projects/123/calculation-history\"). Allt utanför listan blockeras."
+    }
+  ],
+  "keywords": [
+    "projektportalen",
+    "orderportal",
+    "read-only"
+  ],
+  "compatibility": {
+    "platforms": [
+      "win32",
+      "darwin"
+    ],
+    "runtimes": {
+      "node": ">=18.0.0"
+    }
+  },
+  "user_config": {
+    "token": {
+      "type": "string",
+      "title": "Token",
+      "description": "Klistra in token från PP Planering-tilläggets MCP-sida (knappen Skapa token).",
+      "sensitive": true,
+      "required": true
+    },
+    "port": {
+      "type": "number",
+      "title": "Port",
+      "description": "Samma port som i Chrome-tillägget. Ändra bara om 47821 redan används.",
+      "default": 47821,
+      "min": 1024,
+      "max": 65535,
+      "required": false
+    }
+  }
+}

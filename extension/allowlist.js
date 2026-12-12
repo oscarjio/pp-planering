@@ -29,6 +29,26 @@
     `^service-orders/${ID}/amounts$`,
     `^service-orders/${ID}/comments/pagination/${ID}/${ID}$`,
     `^deviations/(${ID}|detail/${ID}|comments/${ID})$`,
+    `^deviations/${ID}/comments/pagination/${ID}/${ID}$`,
+    `^project-tasks/exworks/project/${ID}$`,
+    // KMA: egenkontroller, protokoll, dagbok (kartlagt 2026-12-10, avsnitt 11 – bara GET).
+    // Skrivande i samma namnrymd (POST/PUT checklists/logs, projects/diaries …) är INTE med.
+    `^projects/${ID}/checklist/summery$`,
+    `^projects/${ID}/checklists/first-level$`,
+    `^projects/checklists/${ID}$`,
+    `^projects/checklists/${ID}/first-level-children$`,
+    `^projects/checklist-logs/${ID}/details$`,
+    `^checklists/${ID}$`,
+    `^checklists/${ID}/drawings$`,
+    `^${ID}/survey-templates$`,
+    `^projects/diary$`,
+    // Dokument (bara listor; filhanteraren på separat värd tas inte med)
+    `^projectdocuments-groupby-category/${ID}$`,
+    `^projectdocuments/category-groupby-date/${ID}/${ID}$`,
+    // Arbetsplats (portkod/nyckel filtreras bort i MCP-servern)
+    `^service-orders/property/${ID}$`,
+    // Kundfaktura som PDF (JSON-sträng med base64)
+    `^customer-invoices/${ID}/pdf$`,
     // Arbetsyta / klient
     `^workspace/(summary|pipeline|my-projects|to-invoice/projects)$`,
     `^getAllQuantityDisplayedInCounter$`,
@@ -73,6 +93,13 @@
     `^materials/remove-multiple$`,   // ta bort materialrader
   ]);
 
+  // Experimentella skrivvägar: tillåts BARA när användaren slagit på "Experimentella skrivfunktioner"
+  // (chrome.storage.local.experimentalWrites, avstängt som standard). Format från nya appens kod,
+  // testade endast mot simulerat API.
+  const WRITE_EXPERIMENTAL = [
+    { method: 'PUT', re: /^materials\/multiple$/ },   // ändra befintliga materialrader (D2)
+  ];
+
   function norm(path) {
     return String(path || '').replace(/^\/+/, '').replace(/^api\//, '').split('?')[0].replace(/\/+$/, '');
   }
@@ -91,16 +118,19 @@
   }
 
   /** Skrivande anrop (bara från OrderPortal-sidan). Returnerar null om tillåtet. */
-  function checkWrite(method, path) {
+  function checkWrite(method, path, opts = {}) {
     const m = String(method || '').toUpperCase();
     const p = norm(path);
     if (badPath(p)) return `ogiltig sökväg: ${path}`;
     if (m === 'POST' && WRITE_POST.some((r) => r.test(p))) return null;
+    if (WRITE_EXPERIMENTAL.some((x) => x.method === m && x.re.test(p))) {
+      return opts.experimental === true ? null : `${m} ${p} kräver inställningen "Experimentella skrivfunktioner" (avstängd)`;
+    }
     return `${m} ${p} får inte skrivas från tillägget (bara tid och material är tillåtet)`;
   }
 
   /** Validerar body för tidrapportering: bara egna tider, rimliga värden. */
-  function checkTimeBody(body, ownUserId) {
+  function checkTimeBody(body, ownUserId, opts = {}) {
     if (!body || typeof body !== 'object') return 'tom body';
     if (Number(body.UserId) !== Number(ownUserId)) return 'du kan bara rapportera dina egna tider';
     if (!/^\d{4}-\d{2}-\d{2}/.test(String(body.Timestamp || ''))) return 'ogiltigt datum';
@@ -120,6 +150,18 @@
         const q = Number(r.Quantity ?? r.Hours ?? 0);
         if (!(q >= 0 && q <= 24)) return 'antal timmar måste vara 0–24';
       }
+    }
+    // Flytta tidrad till annat datum (D1) = ta bort originalet och skapa en ny rad i samma anrop.
+    // Experimentellt: bara exakt en arbetstidsrad, och bara när inställningen är på.
+    const newActual = (body.ActualTimeRequests || []).filter((r) => !Number(r.ActualTimeId));
+    if ((body.DeletedActualTimeIds || []).length && (body.ActualTimeRequests || []).length) {
+      if (opts.experimental !== true) return 'byta datum på tidrad kräver "Experimentella skrivfunktioner" (avstängd)';
+      const others = (body.AbsenceTimeRequests || []).length + (body.ClaimsTimeRequests || []).length +
+        (body.DeletedAbsenceTimeIds || []).length + (body.DeletedClaimsTimeIds || []).length;
+      if (others || body.DeletedActualTimeIds.length !== 1 || body.ActualTimeRequests.length !== 1 || newActual.length !== 1) {
+        return 'datumbyte: exakt en rad tas bort och en ny skapas';
+      }
+      if (!(Number(body.DeletedActualTimeIds[0]) > 0) || !(Number(newActual[0].ProjectId) > 0)) return 'datumbyte: ogiltig rad';
     }
     for (const r of body.ClaimsTimeRequests || []) {
       const q = Number(r.Quantity ?? 0); // ersättning kan vara mil, km eller kronor
@@ -146,6 +188,28 @@
     }
     return null;
   }
+  /** Validerar ändring av befintliga materialrader (PUT materials/multiple, experimentellt). */
+  const MATERIAL_ROW_FIELDS = new Set(['ActualMaterialId', 'Name', 'Total', 'MaterialUnitId', 'ArticleId', 'InvoiceAble', 'ArticleNumber',
+    'Comment', 'Discount', 'CreateDate', 'ReportQty', 'ReportInvoiceQty', 'BudgetQty', 'Price', 'CostPrice', 'GrossPrice', 'PurchasePrice', 'WholeSaleId']);
+  function checkMaterialUpdateBody(body, ownUserId) {
+    if (!body || typeof body !== 'object') return 'tom body';
+    const allowedTop = new Set(['ProjectId', 'ProjectTaskId', 'TaskType', 'UserId', 'DeleteActualMaterialIds', 'ActualAndExpectedMaterialRequests']);
+    for (const k of Object.keys(body)) if (!allowedTop.has(k)) return `okänt fält: ${k}`;
+    if (Number(body.UserId) !== Number(ownUserId)) return 'du kan bara ändra material i ditt eget namn';
+    if (!(Number(body.ProjectId) > 0)) return 'projekt saknas';
+    if ((body.DeleteActualMaterialIds || []).length) return 'borttagning görs separat';
+    const rows = body.ActualAndExpectedMaterialRequests;
+    if (!Array.isArray(rows) || rows.length < 1 || rows.length > 20) return '1–20 materialrader per anrop';
+    for (const r of rows) {
+      for (const k of Object.keys(r || {})) if (!MATERIAL_ROW_FIELDS.has(k)) return `okänt fält i materialrad: ${k}`;
+      if (!(Number.isInteger(r.ActualMaterialId) && r.ActualMaterialId > 0)) return 'ändring kräver befintligt ActualMaterialId';
+      const q = Number(r.ReportQty);
+      if (!(q > 0 && q < 100000)) return 'ogiltigt antal';
+      const pr = Number(r.Price ?? 0);
+      if (!(pr >= 0 && pr < 10000000)) return 'ogiltigt pris';
+    }
+    return null;
+  }
   /** Validerar borttagning av material. */
   function checkMaterialRemoveBody(body) {
     if (!body || typeof body !== 'object') return 'tom body';
@@ -156,9 +220,10 @@
     return null;
   }
   /** Väljer rätt body-kontroll för en skriv-endpoint. */
-  function checkWriteBody(path, body, ownUserId) {
+  function checkWriteBody(path, body, ownUserId, opts = {}) {
     const p = norm(path);
-    if (p === 'actual-times/multiple') return checkTimeBody(body, ownUserId);
+    if (p === 'actual-times/multiple') return checkTimeBody(body, ownUserId, opts);
+    if (p === 'materials/multiple') return opts.experimental === true ? checkMaterialUpdateBody(body, ownUserId) : 'kräver "Experimentella skrivfunktioner" (avstängd)';
     if (p === 'materials') return checkMaterialBody(body, ownUserId);
     if (p === 'materials/remove-multiple') return checkMaterialRemoveBody(body);
     return 'okänd skriv-endpoint';

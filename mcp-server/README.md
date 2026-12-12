@@ -15,34 +15,33 @@ Claude ──stdio──► index.js ──WebSocket 127.0.0.1:47821──► PP
 3. **Bara GET och ett fåtal läsande POST** (ag-grid/paging) är tillåtna. PUT, PATCH och DELETE blockeras alltid.
    Exakta sökvägar används, aldrig prefix, eftersom skrivande POST (t.ex. `customerInvoices/delete`) finns i samma namnrymd.
 
-Dessutom filtreras känsliga fält (personnummer, tokens, bankuppgifter) bort innan något når Claude.
+Dessutom filtreras känsliga fält (personnummer, tokens, bankuppgifter, portkod, larmkod och nyckeluppgifter) bort innan något når Claude.
 WebSocket-servern lyssnar bara på 127.0.0.1, tar bara emot anslutningar från `chrome-extension://` och kräver en hemlig token.
 
-## Installation (Windows)
+## Installation
 
-1. **Servern**: hämta `PP-MCP-server-x.y.z.zip` från [Releases](https://github.com/oscarjio/pp-planering/releases/latest)
-   och packa upp till t.ex. `C:\dev\pp-mcp` (inte OneDrive). Zippen innehåller allt (även `node_modules`); det enda som krävs är Node 18+.
-   Kör en gång för att skapa token: `node C:\dev\pp-mcp\index.js` → token sparas i `%USERPROFILE%\.pp-mcp\token`. Avsluta med Ctrl+C.
+**Claude Desktop (rekommenderat, ingen Node behövs – Claude Desktop har det inbyggt):**
 
-2. **Tillägget** (PP Planering, samma release): klicka på ikonen → **MCP** uppe till höger. Bocka i *Aktivera MCP-bryggan*,
-   klistra in token och klicka *Spara och anslut*.
+1. Installera Chrome-tillägget PP Planering och öppna dess sida **Claude (MCP)** (knappen uppe till höger i Planering eller länken i OrderPortals meny).
+2. Klicka **Hämta MCP för Claude** → du får `PP-MCP.mcpb`.
+3. Klicka **Skapa token** och sedan **Kopiera**.
+4. Dubbelklicka `PP-MCP.mcpb` (eller dra in den i Claude Desktop, eller Inställningar → Tillägg → Avancerat → Installera tillägg), klicka **Installera** och klistra in token.
+5. Ha Projektportalen inloggad i en Chrome-flik. MCP-sidan visar **✓ Claude är ansluten**.
 
-3. **Claude Desktop** – `%APPDATA%\Claude\claude_desktop_config.json`:
-   ```json
-   {
-     "mcpServers": {
-       "projektportalen": { "command": "node", "args": ["C:\\dev\\pp-mcp\\index.js"] }
-     }
-   }
-   ```
-   Starta om Claude Desktop. **Claude Code**: `claude mcp add projektportalen -- node C:\dev\pp-mcp\index.js`
+![MCP-sidan i tillägget: hämta MCP-filen, skapa token, installera](https://raw.githubusercontent.com/oscarjio/pp-planering/main/docs/screenshots/mcp-sidan.png)
 
-4. Var inloggad på `new-app.projektportalen.se` i Chrome. Om ingen flik är öppen öppnar tillägget en fäst flik i bakgrunden.
-   MCP-sidan i tillägget ska visa **Ansluten till MCP-servern**.
+*Påhittad token på bilden.*
 
-Kör bara en instans åt gången (port 47821). Byt port med miljövariabeln `PP_MCP_PORT` och ange samma port i tillägget.
+**Claude Code / manuellt (Node 18+):** packa upp `PP-MCP-server-x.y.z.zip` från releasen, t.ex. till `C:\dev\pp-mcp`, och kör
 
-Från källkod: `cd mcp-server && npm ci && node index.js`.
+```
+claude mcp add projektportalen -e PP_MCP_TOKEN=<token från MCP-sidan> -- node C:\dev\pp-mcp\index.js
+```
+
+Utan `PP_MCP_TOKEN` skapar servern en egen token i `%USERPROFILE%\.pp-mcp\token` som du då klistrar in på MCP-sidan i stället.
+Porten är 47821 (`PP_MCP_PORT` / Port-inställningen i Claude Desktop – samma värde som på MCP-sidan). Kör bara en instans åt gången.
+
+Bygga själv: `scripts/build-mcpb.sh` → `dist/PP-MCP-x.y.z.mcpb`, `dist/PP-MCP-server-x.y.z.zip` och en kopia i `extension/pp-mcp.mcpb`.
 
 ## Verktyg
 
@@ -60,6 +59,12 @@ Från källkod: `cd mcp-server && npm ci && node index.js`.
 | `tidrapportering` | Vem har och vem har inte rapporterat tid (standard: förra veckan) |
 | `risk_oversikt` | Budget vs utfall och riskpoäng för alla projekt |
 | `avvikelse` | Avvikelse med kommentarer |
+| `egenkontroller` | Räknare och lista över egenkontroller; en egenkontroll med svar och signeringar |
+| `protokoll` | Protokoll (KMA-enkäter) och om de är ifyllda |
+| `dagbok` | Datum med dagboksposter, eller en dags poster |
+| `dokument` | Dokument och bilder per kategori (bara namn och datum, inget filinnehåll) |
+| `arbetsplats` | Fastighet, adress, kontaktperson och anteckningar – **utan portkod, larmkod och nyckeluppgifter** |
+| `order_allt` | Allt om en order i ett anrop: översikt, ekonomi, kommentarer, tid, material, fakturor, ÄTA, egenkontroller, protokoll, dokument, dagbok, arbetsplats |
 | `las_api` | Avancerat: valfri endpoint som finns i allowlisten |
 
 ## Exempelfrågor
@@ -70,6 +75,19 @@ Från källkod: `cd mcp-server && npm ci && node index.js`.
 - "Vilka leverantörsfakturor på order 4711 är inte vidarefakturerade?"
 - "Vad står i kommentarerna på serviceordern för Storgatan 5?"
 - "Vilka kundfakturor är förfallna?"
+
+### Exempel (påhittad data)
+
+> **Du:** Kunden ringer om faktura 10234 – vad är den för något?
+>
+> **Claude:** *(använder `kundfaktura`)* Faktura **10234** till **Exempel Fastigheter AB** är på **14 250 kr** inkl. moms,
+> daterad 20 november med förfallodag 20 december, och den är **betald**. Den gäller serviceorder **5101 Byte av armaturer
+> trapphus** (Exempelgatan 12) och består av:
+> - 17,5 h arbetstid (elinstallation, vecka 48)
+> - 8 st LED-armatur trapphus 18W och 8 st rörelsevakter
+> - 40 m kabel och kopplingsdosor
+>
+> Det finns 4 timmar till på ordern som inte är fakturerade än.
 
 ## Behörighet
 

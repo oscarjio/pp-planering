@@ -1,4 +1,5 @@
 node_modules/
 dist/
 build/
+extension/pp-mcp.mcpb
 .DS_Store

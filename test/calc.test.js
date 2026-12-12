@@ -154,3 +154,23 @@ test('försenat projekt räknas in i månadsbehovet', () => {
   const total = months.reduce((a, m) => a + m.neededHours, 0);
   assert.ok(Math.abs(total - 160) < 1, 'alla 160 h kvar ska fördelas');
 });
+
+// ---- Allowlist (B1): nya läs-endpoints från kartläggningen, skrivande i samma namnrymd blockeras ----
+const A = require('../extension/allowlist.js');
+test('allowlist: KMA, dokument, arbetsplats och faktura-PDF får läsas med GET', () => {
+  for (const p of ['projects/201/checklist/summery', 'projects/201/checklists/first-level', 'projects/checklists/77',
+    'projects/checklists/77/first-level-children', 'projects/checklist-logs/5/details', 'checklists/77', 'checklists/77/drawings',
+    '201/survey-templates', 'projects/diary?ProjectId=201&Date=2026-12-01', 'projects/diary-date/201', 'projects/diary-dates/201',
+    'projectdocuments-groupby-category/201', 'projectdocuments/category-groupby-date/201/3', 'service-orders/property/201',
+    'customer-invoices/88/pdf', 'project-tasks/exworks/project/201', 'deviations/9/comments/pagination/20/1']) {
+    assert.strictEqual(A.checkRead('GET', p), null, p);
+  }
+});
+test('allowlist: skrivande anrop i KMA/dokument-namnrymden blockeras', () => {
+  const deny = [['POST', 'checklists/logs'], ['PUT', 'checklists/logs'], ['DELETE', 'projects/201/checklists/77/logs/5'],
+    ['POST', 'projects/diaries'], ['PUT', 'projects/diaries'], ['POST', 'projectdocuments'], ['POST', 'customers/properties'],
+    ['PUT', 'customers/properties'], ['POST', 'supplierinvoices/pdf'], ['POST', 'checklists/77'], ['GET', 'checklists/logs'],
+    ['GET', 'projects/checklists/77/extra'], ['GET', 'customer-invoices/88/pdf/x'], ['GET', 'service-orders/property/abc']];
+  for (const [m, p] of deny) assert.notStrictEqual(A.checkRead(m, p), null, `${m} ${p}`);
+  for (const [m, p] of deny) assert.notStrictEqual(A.checkWrite(m, p, { experimental: true }), null, `skriv ${m} ${p}`);
+});

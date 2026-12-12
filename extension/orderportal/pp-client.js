@@ -77,7 +77,7 @@ class ProjektportalenClient {
   async _request(method, path, { body, query } = {}) {
     method = String(method).toUpperCase();
     const p = String(path).replace(/\/+$/, '');
-    const write = method !== 'GET' && /^\/?(actual-times\/multiple|materials|materials\/remove-multiple)$/.test(p);
+    const write = method !== 'GET' && /^\/?(actual-times\/multiple|materials|materials\/remove-multiple|materials\/multiple)$/.test(p);
     try {
       return await this._transport({ method, path, query, body, write });
     } catch (e) {
@@ -481,6 +481,49 @@ class ProjektportalenClient {
       Keyword: keyword,
     };
     return this._request('POST', '/project/project-supplier-invoices', { body });
+  }
+
+  // ---------------------------------------------------------------------------
+  // KMA, dokument och dagbok (bara läsning, kartlagt 2026-12-10 – API-dok avsnitt 11)
+  // ---------------------------------------------------------------------------
+
+  /** Egenkontroller: räknare + lista på första nivån. */
+  async getOrderChecklists(projectId) {
+    const id = Number(projectId);
+    const [summary, list] = await Promise.all([
+      this._request('GET', `/projects/${id}/checklist/summery`).catch(() => null),
+      this._request('GET', `/projects/${id}/checklists/first-level`),
+    ]);
+    return { summary, rows: (list && list.Checklists) || (Array.isArray(list) ? list : []) };
+  }
+
+  /** Dokument och bilder grupperade per kategori. */
+  async getOrderDocuments(projectId) {
+    const r = await this._request('GET', `/projectdocuments-groupby-category/${Number(projectId)}`);
+    return Array.isArray(r) ? r : [];
+  }
+
+  /** Dagbok: datum med poster, och posterna för de senaste `maxDays` datumen. */
+  async getOrderDiary(projectId, { maxDays = 10 } = {}) {
+    const id = Number(projectId);
+    const r = await this._request('GET', `/projects/diary-date/${id}`);
+    const dates = (Array.isArray(r) ? r : [])
+      .map((x) => String(typeof x === 'string' ? x : (x && (x.Date || x.DiaryDate)) || '').slice(0, 10))
+      .filter((s) => /^\d{4}-\d{2}-\d{2}$/.test(s))
+      .sort().reverse();
+    const days = await Promise.all(dates.slice(0, maxDays).map((day) =>
+      this._request('GET', '/projects/diary', { query: { ProjectId: id, Date: day } })
+        .then((p) => ({ date: day, entries: Array.isArray(p) ? p : (p ? [p] : []) }))
+        .catch((e) => ({ date: day, entries: [], error: e.message }))));
+    return { dates, days };
+  }
+
+  /** Kundfaktura som PDF: API:et svarar med en JSON-sträng med base64. Returnerar base64-strängen. */
+  async getCustomerInvoicePdfBase64(invoiceId) {
+    let r = await this._request('GET', `/customer-invoices/${Number(invoiceId)}/pdf`);
+    for (let i = 0; i < 2 && typeof r === 'string' && r.trim().startsWith('"'); i++) { try { r = JSON.parse(r); } catch { break; } }
+    if (typeof r !== 'string' || !/^JVBER/.test(r.trim())) throw new Error('Svaret var ingen PDF');
+    return r.trim();
   }
 
   /**

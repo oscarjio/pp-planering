@@ -118,7 +118,7 @@
           </ul>
         </li>
       </ul>
-      <div class="pp-ext-links"><a href="../dashboard.html">Planering</a><a href="../mcp.html">MCP-brygga</a></div>
+      <div class="pp-ext-links"><a href="../dashboard.html">Planering</a><a href="../mcp.html">Claude (MCP)</a></div>
       <div class="sidebar-footer">Ansluter…</div>
     </nav>
 
@@ -317,6 +317,9 @@
             <button class="tab" data-detail-tab="material">Material <span class="badge" id="cntDetailMaterial">0</span></button>
             <button class="tab" data-detail-tab="customerInvoice">Kundfakturor <span class="badge" id="cntDetailCustInv">0</span></button>
             <button class="tab" data-detail-tab="supplierInvoice">Lev.fakturor <span class="badge" id="cntDetailSuppInv">0</span></button>
+            <button class="tab" data-detail-tab="checklists" title="Egenkontroller (bara läsning)">Egenkontroller <span class="badge" id="cntDetailChecklists">0</span></button>
+            <button class="tab" data-detail-tab="documents" title="Dokument och bilder (bara läsning)">Dokument <span class="badge" id="cntDetailDocuments">0</span></button>
+            <button class="tab" data-detail-tab="diary" title="Dagbok (bara läsning)">Dagbok <span class="badge" id="cntDetailDiary">0</span></button>
             <div style="flex:1;"></div>
             <!-- Kontext-knappar som ändras efter aktiv flik -->
             <button class="action primary" id="btnDetailAddTime" style="padding:5px 12px;font-size:12px;">+ Lägg till tid</button>
@@ -381,14 +384,6 @@
 
         <div class="time-layout">
           <aside class="time-calendar">
-            <div class="period-select">
-              <label>Period</label>
-              <select id="periodSelect">
-                <option>Månadsutbet. 2026-04-01 – 2026-04-30</option>
-                <option>Månadsutbet. 2026-03-01 – 2026-03-31</option>
-                <option>Veckoutbet. V.16 2026</option>
-              </select>
-            </div>
             <div class="mini-cal" id="miniCal"></div>
             <div class="timmar-footer">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
@@ -579,7 +574,7 @@
         </div>
         <div class="field">
           <label>Anställd <span class="req">*</span></label>
-          <div class="input-wrap"><input type="text" name="anstalld" value="106" required /><span class="hint">OSCAR NIKLASSON</span></div>
+          <div class="input-wrap"><input type="text" name="anstalld" readonly title="Tid rapporteras alltid på den inloggade användaren" /><span class="hint" id="anstalldHint"></span></div>
         </div>
         <div class="field">
           <label>Tidkod <span class="req">*</span></label>
@@ -604,11 +599,11 @@
           <label>Projekt</label>
           <div class="input-wrap"><input type="text" name="projekt" /><button type="button" class="icon-btn">🔍</button></div>
         </div>
-        <div class="field">
+        <div class="field" hidden data-pp-unused>
           <label>Objekt</label>
           <div class="input-wrap"><input type="text" name="objekt" /><button type="button" class="icon-btn">🔍</button></div>
         </div>
-        <div class="field">
+        <div class="field" hidden data-pp-unused>
           <label>Resultatenhet</label>
           <div class="input-wrap"><input type="text" name="resultatenhet" value="50" /><span class="hint">Industri</span><button type="button" class="icon-btn">🔍</button></div>
         </div>
@@ -787,25 +782,6 @@
     </div>
   </div>
 
-  <!-- DIALOG: LÄGG TILL MATERIAL -->
-  <div class="modal" id="modalMaterial" hidden>
-    <div class="modal-backdrop" data-close="modalMaterial"></div>
-    <div class="modal-body">
-      <div class="modal-head"><h2>Lägg till material</h2><button class="icon-btn" data-close="modalMaterial">✕</button></div>
-      <form class="form-grid" id="formMaterial">
-        <div class="field"><label>Order / Projekt *</label><input type="text" name="projectId" required placeholder="ProjectId" readonly /></div>
-        <div class="field"><label>Artikelnummer</label><input type="text" name="articleNumber" /></div>
-        <div class="field full"><label>Benämning *</label><input type="text" name="benamning" required /></div>
-        <div class="field"><label>Antal *</label><input type="number" name="antal" step="0.01" required /></div>
-        <div class="field"><label>Enhet</label><select name="enhet"><option>st</option><option>m</option><option>kg</option><option>tim</option></select></div>
-        <div class="field"><label>Pris/enhet</label><input type="number" name="prisPerEnhet" step="0.01" /></div>
-        <div class="field"><label>Kostnad</label><input type="number" name="kostnad" step="0.01" /></div>
-        <div class="field"><label><input type="checkbox" name="debiterbar" checked /> Debiterbar</label></div>
-      </form>
-      <div class="modal-foot"><button class="action ghost" data-close="modalMaterial">AVBRYT</button><div class="spacer"></div><button class="action primary" id="btnSaveMaterial">SPARA</button></div>
-    </div>
-  </div>
-
   <!-- DIALOG: FAKTURA-PDF-VIEWER -->
   <div class="modal" id="modalPdfViewer" hidden>
     <div class="modal-backdrop" data-close="modalPdfViewer"></div>
@@ -824,5 +800,6 @@
   <script src="pp-client.js"></script>
   <script src="api-shim.js"></script>
   <script src="renderer.js"></script>
+  <script src="extension-ui.js"></script>
 </body>
 </html>
