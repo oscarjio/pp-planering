@@ -95,7 +95,7 @@ const ID = z.number().int().positive();
 
 // ---------- server ----------
 const server = new McpServer(
-  { name: 'projektportalen', version: '0.5.2' },
+  { name: 'projektportalen', version: '0.5.3' },
   { instructions:
     'Read-only-åtkomst till Projektportalen (projekt, serviceordrar, kundfakturor, leverantörsfakturor, tid, material, kommentarer, tidrapportering, egenkontroller, protokoll, dagbok, dokument, arbetsplats). ' +
     'Data begränsas av den inloggade användarens roll. Inget kan skrivas eller ändras. ' +
@@ -550,6 +550,17 @@ async function kundfakturaId(nr, projektId) {
   }
   return undefined;
 }
+// Projektportalens fillagring (Azure, tidsbegränsad SAS-länk). Bara den värden tillåts – inga andra adresser hämtas.
+const LAGRING = /^https:\/\/projectportalstorageprod\.blob\.core\.windows\.net\/[A-Za-z0-9._~%\/-]+\?[^#\s]+$/;
+async function hamtaLagradPdf(url) {
+  const test = process.env.PP_MCP_TEST_LAGRING; // bara för tester: http://127.0.0.1:port/
+  if (!(LAGRING.test(url) || (test && url.startsWith(test)))) throw new Error('PDF-länken pekar inte på Projektportalens fillagring');
+  const res = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(30000) });
+  if (!res.ok) throw new Error(`Sparade PDF:en gick inte att hämta (HTTP ${res.status})`);
+  const buf = Buffer.from(await res.arrayBuffer());
+  if (buf.length > 30 * 1024 * 1024) throw new Error('PDF:en är för stor');
+  return buf.toString('base64');
+}
 const b64ur = (v) => String((v && typeof v === 'object' ? (v.Bytes || v.bytes || v.FileContents) : v) || '').replace(/^"|"$/g, '').replace(/\s+/g, '');
 
 tool('las_faktura', 'Läser HELA fakturan (PDF) – kund- eller leverantörsfaktura. Digitala sidor ger texten; inskannade sidor skickas som bilder så att du kan läsa dem (OCR). Sätt visaSidor=true för att även få sidbilder när sidan har text (t.ex. för att se layout, stämplar eller handskrivet). Leverantörsfaktura: ange projektId och fakturanummer (leverantörens nr eller löpnummer/GivenNumber). Kundfaktura: ange fakturanummer (och projektId om den inte hittas). Personnummer och kontonummer maskeras i texten.',
@@ -571,10 +582,25 @@ tool('las_faktura', 'Läser HELA fakturan (PDF) – kund- eller leverantörsfakt
       if (!(Number(hit.IntegrationInformationId) > 0) || hit.GivenNumber == null) throw new Error('Leverantörsfakturan saknar Fortnox-koppling – PDF:en finns bara i Projektportalen.');
       b64 = b64ur(await post('integrations/clients/fortnox/supplierinvoices/pdf', { FortnoxId: Number(hit.IntegrationInformationId), GivenNumber: String(hit.GivenNumber) }));
     } else {
-      const id = fakturaId || (fakturanummer != null ? await kundfakturaId(fakturanummer, projektId) : undefined);
-      if (!id) return out({ hittades: false, tips: projektId ? 'Kundfakturan hittades inte.' : 'Ange projektId om fakturan inte syns i fakturalistan.' });
-      meta = { typ: 'kundfaktura', fakturaId: id, nr: fakturanummer };
-      b64 = b64ur(await get(`customer-invoices/${id}/pdf`));
+      // 1) Den sparade PDF:en som kunden fick (InvoiceFileUrl på orderns fakturarad). Kräver bara att man ser
+      //    ordern – inte fakturabehörighet – och gäller även fakturor skapade i Fortnox.
+      if (projektId && fakturanummer != null) {
+        const r = await finRows(projektId, 'invoices', 500).catch(() => null);
+        const rad = (r?.Rows || []).find((x) => String(x.InvoiceNumber) === String(fakturanummer));
+        if (rad) {
+          meta = { typ: 'kundfaktura', nr: rad.InvoiceNumber, kund: rad.CustomerName, datum: d10(rad.InvoiceDate), forfaller: d10(rad.DueDate), kr: rad.Amount, kredit: rad.IsCredit || undefined };
+          if (rad.InvoiceFileUrl) { try { b64 = await hamtaLagradPdf(rad.InvoiceFileUrl); } catch (e) { meta.lagradPdfFel = e.message; } }
+        }
+      }
+      // 2) Projektportalens PDF-anrop (kräver behörighet på fakturan)
+      if (!b64) {
+        const id = fakturaId || (fakturanummer != null ? await kundfakturaId(fakturanummer, projektId) : undefined);
+        if (!id && !meta) return out({ hittades: false, tips: projektId ? 'Kundfakturan hittades inte på ordern.' : 'Ange projektId – då läses den sparade PDF:en från ordern.' });
+        if (!id) throw new Error(meta.lagradPdfFel || 'Fakturan har ingen sparad PDF på ordern.');
+        meta = { typ: 'kundfaktura', fakturaId: id, nr: fakturanummer, ...meta };
+        try { b64 = b64ur(await get(`customer-invoices/${id}/pdf`)); }
+        catch (e) { throw new Error(/403/.test(e.message) && !projektId ? `${e.message} – ange projektId så läses den sparade PDF:en från ordern i stället.` : e.message); }
+      }
     }
     // Fakturan kan också vara en ren bildfil (JPEG/PNG) – skicka den direkt som bild.
     const bildtyp = b64.startsWith('/9j/') ? 'image/jpeg' : b64.startsWith('iVBOR') ? 'image/png' : null;

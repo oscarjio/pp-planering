@@ -73,7 +73,7 @@ function svar(method, p, query, body) {
     { InvoiceId: 6, Name: 'Utan koppling AB', InvoiceNumber: 'U-1', GivenNumber: '43', IntegrationInformationId: 0 },
     { InvoiceId: 7, Name: 'Bildleverantör AB', InvoiceNumber: 'J-1', GivenNumber: '44', IntegrationInformationId: 9 }] };
   if (p === 'integrations/clients/fortnox/supplierinvoices/pdf') return { Bytes: body.GivenNumber === '42' ? PDF_SKANN : body.GivenNumber === '44' ? '/9j/4AAQSkZJRgABAQ' : '' };
-  if (p === 'customer-invoices/77/pdf') return JSON.stringify(PDF_TEXT);
+  if (p === 'customer-invoices/77/pdf') { const e = new Error('Saknar behörighet (403) för /customer-invoices/77/pdf'); e.status = 403; throw e; }
   if (p === 'customerInvoices/77') return { CustomerInvoiceId: 77, InvoiceNumber: '9001', InvoiceDate: forra + 'T00:00:00' };
   if (/^projects\/11\//.test(p) || /^service-orders\//.test(p) || /^project-tasks\//.test(p) || /^11\//.test(p) || /^projectdocuments/.test(p)) return [];
   return {};
@@ -94,12 +94,21 @@ async function skapaPdf() {
   PDF_SKANN = Buffer.from(await b.save()).toString('base64');
 }
 
+import http from 'node:http';
+let lagring, lagringUrl;
+
 let client, ext, transport;
 before(async () => {
   await skapaPdf();
+  // Låtsad fillagring för kundfakturans sparade PDF
+  lagring = http.createServer((q, r) => { if (q.url.startsWith('/f.pdf')) { r.writeHead(200, { 'Content-Type': 'application/pdf' }); r.end(Buffer.from(PDF_TEXT, 'base64')); } else { r.writeHead(404); r.end(); } });
+  await new Promise((r) => lagring.listen(0, '127.0.0.1', r));
+  lagringUrl = `http://127.0.0.1:${lagring.address().port}/`;
+  FIN[11].invoices[0].InvoiceFileUrl = lagringUrl + 'f.pdf?sig=x';
+  FIN[11].invoices.push({ InvoiceNumber: '9002', InvoiceDate: '2000-01-01', Amount: 5, IsCredit: false, InvoiceFileUrl: 'https://evil.example/x.pdf?sig=1' });
   const { Client } = await sdk('client/index.js');
   const { StdioClientTransport } = await sdk('client/stdio.js');
-  transport = new StdioClientTransport({ command: process.execPath, args: [path.join(root, 'mcp-server', 'index.js')], env: { ...process.env, PP_MCP_PORT: String(PORT), PP_MCP_TOKEN: TOKEN }, stderr: 'ignore' });
+  transport = new StdioClientTransport({ command: process.execPath, args: [path.join(root, 'mcp-server', 'index.js')], env: { ...process.env, PP_MCP_PORT: String(PORT), PP_MCP_TOKEN: TOKEN, PP_MCP_TEST_LAGRING: 'http://127.0.0.1:' }, stderr: 'ignore' });
   client = new Client({ name: 'test', version: '1' });
   await client.connect(transport);
   // Låtsat Chrome-tillägg
@@ -119,7 +128,7 @@ before(async () => {
   });
   await new Promise((r) => setTimeout(r, 200));
 });
-after(async () => { try { ext?.close(); } catch {} await client?.close(); });
+after(async () => { try { ext?.close(); } catch {} await client?.close(); lagring?.close(); });
 
 const call = async (name, args = {}) => {
   const r = await client.callTool({ name, arguments: args });
@@ -231,6 +240,17 @@ test('las_faktura: inskannad leverantörsfaktura ger sidbild', async () => {
   assert.equal(j2.content.find((c) => c.type === 'image')?.mimeType, 'image/jpeg', 'JPEG-faktura skickas som bild');
   const u = await call('las_faktura', { typ: 'leverantor', projektId: 11, fakturanummer: 'U-1' });
   assert.match(u.fel, /Fortnox-koppling/);
+});
+
+test('las_faktura: kundfaktura utan projektId och utan fakturabehörighet ger tydligt fel', async () => {
+  const r = await call('las_faktura', { typ: 'kund', fakturanummer: '9001' });
+  assert.match(r.fel || r.tips || '', /projektId/, JSON.stringify(r));
+});
+
+test('las_faktura: länk utanför Projektportalens fillagring hämtas aldrig', async () => {
+  const r = await call('las_faktura', { typ: 'kund', fakturanummer: '9002', projektId: 11 });
+  assert.ok(r.fel, 'ska ge fel');
+  assert.match(r.fel, /fillagring|ingen sparad PDF/);
 });
 
 test('skrivning blockeras i servern innan något skickas', async () => {

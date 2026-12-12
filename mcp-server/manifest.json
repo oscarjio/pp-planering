@@ -3,7 +3,7 @@
   "manifest_version": "0.3",
   "name": "pp-mcp",
   "display_name": "Projektportalen (PP Planering)",
-  "version": "0.5.2",
+  "version": "0.5.3",
   "description": "Läs projekt, order, fakturor, material, tid, kommentarer, egenkontroller, dokument, dagbok och arbetsplats i Projektportalen via din inloggning i Chrome. Månadsgenomgång av egna ordrar med fakturaunderlag. Endast läsning.",
   "long_description": "Kräver Chrome-tillägget PP Planering med MCP-bryggan påslagen och en inloggad Projektportalen-flik. Alla anrop går via tillägget och din session; servern har ingen egen inloggning och kan inte skriva något. Personnummer, bankuppgifter, portkoder och nyckeluppgifter filtreras bort innan data når Claude.",
   "author": {

@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "PP Planering – bemanning, OrderPortal och MCP",
   "short_name": "PP Planering",
-  "version": "0.5.2",
+  "version": "0.5.3",
   "description": "Bemanningsplanering, OrderPortal-vy (order, veckokalender, tidrapportering) och read-only MCP-brygga för Projektportalen. Skriver bara tidrapporter.",
   "minimum_chrome_version": "116",
   "permissions": [

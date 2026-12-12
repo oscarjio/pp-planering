@@ -9,7 +9,15 @@ let pdfjs = null;
 function lib() {
   // Laddas först när det behövs. pdf.js varnar via console.log om valfria moduler (canvas) – index.js
   // har redan lett om console.log till stderr så att MCP-protokollet på stdout inte störs.
-  if (!pdfjs) pdfjs = require('pdfjs-dist/legacy/build/pdf.js');
+  if (!pdfjs) {
+    // Claude Desktop kör servern i sin inbyggda Node (Electron, process.type = 'utility'). pdf.js tror då
+    // att den körs i en webbläsare och letar efter `document`. process.type används inte av något annat
+    // i servern, så vi säger att det är Node (Electrons "browser"-process räknas som Node av pdf.js).
+    if (process.versions?.electron && process.type && process.type !== 'browser') {
+      try { Object.defineProperty(process, 'type', { value: 'browser', configurable: true, writable: true }); } catch { /* ignoreras */ }
+    }
+    pdfjs = require('pdfjs-dist/legacy/build/pdf.js');
+  }
   return pdfjs;
 }
 const { PNG } = require('pngjs');
