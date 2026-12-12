@@ -57,6 +57,12 @@ async function connect() {
     let msg; try { msg = JSON.parse(ev.data); } catch { return; }
     if (msg.type === 'welcome') { setState({ connected: true, waiting: false, lastError: '' }); return; }
     if (msg.type === 'ping') { try { sock.send(JSON.stringify({ type: 'pong' })); } catch {} return; }
+    if (msg.type === 'whoami') {
+      // Vem är inloggad i Projektportalen (bara id och roll, inga uppgifter om andra)
+      const reply = await whoami().catch((e) => ({ ok: false, error: String((e && e.message) || e) }));
+      try { sock.send(JSON.stringify({ type: 'response', id: msg.id, ...reply })); } catch {}
+      return;
+    }
     if (msg.type === 'request') {
       const reply = await handleRequest(msg).catch((e) => ({ ok: false, error: String((e && e.message) || e) }));
       try { sock.send(JSON.stringify({ type: 'response', id: msg.id, ...reply })); } catch {}
@@ -80,6 +86,13 @@ async function handleRequest({ method, path, query, body }) {
   try { res = await chrome.tabs.sendMessage(tabId, { type: 'pp-api', req }); } catch (e) { return { ok: false, error: 'Tappade kontakten med Projektportalen-fliken: ' + e.message }; }
   if (!res) return { ok: false, error: 'Inget svar från Projektportalen-fliken' };
   return res.ok ? { ok: true, data: res.data } : { ok: false, error: res.error, status: res.status };
+}
+
+async function whoami() {
+  const tabId = await portalTab();
+  const r = await ping(tabId);
+  if (!r || !r.user) return { ok: false, error: 'Hittade ingen inloggad användare i Projektportalen-fliken' };
+  return { ok: true, data: { userId: r.user.userId, clientId: r.user.clientId, roleCode: r.user.roleCode } };
 }
 
 async function ping(tabId) {

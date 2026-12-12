@@ -23,7 +23,10 @@ jobs:
           node-version: 20
 
       - name: Tester
-        run: node --test test/calc.test.js
+        run: |
+          node --test test/calc.test.js
+          (cd mcp-server && npm ci --no-audit --no-fund)
+          node --test test/mcp_server.test.mjs
 
       - name: Syntaxkontroll
         run: |

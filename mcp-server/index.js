@@ -17,12 +17,14 @@ const post = (p, body) => bridge.request('POST', p, { body });
 // Fältnamn som aldrig skickas till Claude: personnummer, lösenord/tokens, bankuppgifter samt
 // portkod, larmkod och nyckeluppgifter från arbetsplatsen (EntranceCode, KeyLocation, KeyNumber …).
 const SENSITIVE = /social.?security|personnummer|personal.?number|password|secret|token|apikey|api_key|bankaccount|bank.?account|iban|bankgiro|plusgiro|clearing|entrance.?code|door.?code|gate.?code|portkod|alarm.?code|larmkod|key.?location|key.?number|key.?box|nyckel/i;
+// Profilbilder (tidsbegränsade blob-länkar) hjälper inte Claude och tar plats.
+const NOISE = /^(user)?photo(url)?$|^imageurl$|^userphotourl$/i;
 function clean(v) {
   if (Array.isArray(v)) return v.map(clean);
   if (v && typeof v === 'object') {
     const o = {};
     for (const [k, x] of Object.entries(v)) {
-      if (SENSITIVE.test(k)) continue;
+      if (SENSITIVE.test(k) || NOISE.test(k)) continue;
       if (x === null || x === undefined || x === '' || (Array.isArray(x) && x.length === 0)) continue;
       o[k] = clean(x);
     }
@@ -45,7 +47,41 @@ const pick = (o, keys) => Object.fromEntries(keys.filter((k) => o?.[k] !== undef
 const d10 = (s) => (typeof s === 'string' ? s.slice(0, 10) : s);
 const grid = (end, extra = {}) => ({ StartRow: 0, EndRow: end, SortModel: [], FilterModel: {}, RowGroupCols: [], GroupKeys: [], ValueCols: [], ...extra });
 const typNamn = (t) => (t === 1 ? 'Projekt' : t === 2 ? 'Serviceorder' : t);
-const isoDate = (d) => d.toISOString().slice(0, 10);
+// Lokalt datum (inte UTC), så att "idag" och månadsgränser blir rätt i Sverige.
+const isoDate = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const dagarMellan = (a, b) => Math.round((new Date(b + 'T12:00:00') - new Date(a + 'T12:00:00')) / 86400000);
+const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
+const sum = (rows, f) => r2((rows || []).reduce((s, x) => s + (Number(typeof f === 'function' ? f(x) : x[f]) || 0), 0));
+// Tar bort nollor, false och tomma datum (0001-01-01) – projekthuvudet har ~200 fält som oftast är 0.
+function kompakt(o) {
+  if (!o || typeof o !== 'object' || Array.isArray(o)) return o;
+  const r = {};
+  for (const [k, v] of Object.entries(o)) {
+    if (v === 0 || v === false || (typeof v === 'string' && v.startsWith('0001-01-01'))) continue;
+    r[k] = v && typeof v === 'object' && !Array.isArray(v) ? kompakt(v) : v;
+  }
+  return r;
+}
+// Moment och personal: bara det som hör till ordern (inte hela företagets personal- och leverantörslista).
+function personalPaOrder(t) {
+  if (!t || typeof t !== 'object' || t.fel) return t;
+  const namn = (u) => (u ? pick(u, ['FullName', 'RoleName', 'PhoneNumber', 'Email']) : undefined);
+  return {
+    moment: (t.ProjectTasks || []).map((x) => pick(x, ['ProjectTaskId', 'Name', 'BudgetHours', 'IsExwork', 'ReportTimeAble'])),
+    personal: (t.ProjectTaskUsers || []).map((u) => ({ ...namn(u), moment: (u.ProjectTasks || []).filter((x) => x.IsCheck).map((x) => x.Name?.trim()) })),
+    projektledare: namn(t.ManagerUser), projektledare2: namn(t.ManagerUser2), arbetsledare: namn(t.TeamLeader),
+    kundkontakter: (t.CustomerContacts || []).map((c) => pick(c, ['FullName', 'PhoneNumber', 'MobileNumber', 'RoleName'])),
+  };
+}
+// Begränsar samtidiga anrop mot Projektportalen.
+async function pool(items, n, fn) {
+  const res = new Array(items.length); let i = 0;
+  await Promise.all(Array.from({ length: Math.min(n, items.length) }, async () => {
+    while (i < items.length) { const k = i++; try { res[k] = { ok: true, v: await fn(items[k]) }; } catch (e) { res[k] = { ok: false, e }; } }
+  }));
+  return res;
+}
+const finRows = (projektId, typ, max = 2000) => post(`projects/${projektId}/financials/${typ}`, grid(max, { TaskTypeId: null }));
 function lastWeek() {
   const now = new Date(); const day = (now.getDay() + 6) % 7; // mån = 0
   const mon = new Date(now); mon.setDate(now.getDate() - day - 7);
@@ -56,11 +92,13 @@ const ID = z.number().int().positive();
 
 // ---------- server ----------
 const server = new McpServer(
-  { name: 'projektportalen', version: '0.4.0' },
+  { name: 'projektportalen', version: '0.5.0' },
   { instructions:
     'Read-only-åtkomst till Projektportalen (projekt, serviceordrar, kundfakturor, leverantörsfakturor, tid, material, kommentarer, tidrapportering, egenkontroller, protokoll, dagbok, dokument, arbetsplats). ' +
     'Data begränsas av den inloggade användarens roll. Inget kan skrivas eller ändras. ' +
-    'Börja ofta med `sok` (global sökning) eller `lista_projekt` för att hitta ProjectId; `order_allt` ger sedan allt om en order i ett anrop; `kundfaktura` tar fakturanummer direkt. ' +
+    'Börja ofta med `sok` (global sökning) eller `lista_projekt` (mina=true för egna ordrar) för att hitta ProjectId; `order_allt` ger sedan allt om en order i ett anrop; `kundfaktura` tar fakturanummer direkt. ' +
+    'För "vilka ordrar ska jag gå igenom/fakturera denna månad": använd `manadsgenomgang` – den ger ofakturerat och förslag (delfaktura?/slutfaktura?) per order. Förslagen är signaler; användaren beslutar och fakturerar i Projektportalen. ' +
+    'Användaren ser normalt bara ekonomi på sina egna ordrar; 403 på andras ordrar är väntat. ' +
     'Portkoder, larmkoder, nyckeluppgifter, personnummer och bankuppgifter filtreras bort och ska inte efterfrågas. ' +
     'Belopp är i SEK. Svara på svenska.' });
 
@@ -77,7 +115,12 @@ tool('sok', 'Global sökning i Projektportalen (samma som Ctrl+K): projekt, serv
   async ({ sokord, max = 30 }) => {
     const r = await get('search', { ClientId: '$clientId', UserId: '$userId', Keyword: sokord, OrderByFieldName: 'Score' });
     const rows = (Array.isArray(r) ? r : []).slice(0, max).map((x) => {
-      const d = x.Document || {};
+      // Sökindexet ger id:n som strängar och "0" för fält som inte gäller – gör om till tal och ta bort nollorna.
+      const d = { ...(x.Document || {}) };
+      for (const k of ['ProjectId', 'ProjectTypeId', 'ProjectCommentId', 'DeviationId', 'InvoiceId', 'SupplierInvoiceId']) {
+        const n = Number(d[k]);
+        if (!n) delete d[k]; else d[k] = n;
+      }
       return { typ: d.Type, ...pick(d, ['ProjectId', 'ProjectTypeId', 'ProjectCommentId', 'DeviationId', 'InvoiceId', 'SupplierInvoiceId', 'Number', 'Name', 'CustomerName', 'Manager', 'Address', 'City', 'Active', 'Booked']),
         Description: typeof d.Description === 'string' ? d.Description.slice(0, 300) : undefined,
         CreateDate: d10(d.CreateDate), StartDate: d10(d.StartDate), EndDate: d10(d.EndDate) };
@@ -85,26 +128,37 @@ tool('sok', 'Global sökning i Projektportalen (samma som Ctrl+K): projekt, serv
     return out({ antal: rows.length, traffar: rows });
   });
 
-tool('lista_projekt', 'Listar projekt och serviceordrar med status, kund, projektledare, datum och upparbetat (tid/material i kr). Filtrering sker på fritext, status, typ och projektledare.',
+// projects/list: beloppsfälten (TimeRecordsTotal, MaterialsTotal, Total …) är alltid 0 i listan och tas inte med.
+async function projektLista(sok = '') {
+  const r = await post('projects/list', { StartRow: 0, EndRow: 2000, SortModel: [], FilterModel: {}, RowGroupCols: [], ValueCols: [], TabIndex: 4, Keyword: sok, GroupKeys: [] });
+  return r.Rows || [];
+}
+const listRad = (x) => ({
+  ...pick(x, ['ProjectId', 'ProjectNumber', 'ProjectName', 'StatusName', 'ProjectStatusCode', 'CustomerName', 'CustomerNumber', 'ProjectManager', 'TeamLeader', 'PriceTypeName', 'DeviationCount']),
+  Typ: typNamn(x.ProjectType), StartDate: d10(x.StartDate), EndDate: d10(x.EndDate),
+  senastFakturerad: d10(x.SendInvoiceDate), fakturautkast: x.HasDraftInvoice || undefined,
+});
+
+tool('lista_projekt', 'Listar projekt och serviceordrar med status, kund, projektledare, arbetsledare, start/slutdatum och senaste fakturadatum. Filtrera på fritext, status, typ, projektledare eller bara mina ordrar. Belopp och ofakturerat finns i `att_fakturera`, `manadsgenomgang` och `order_allt`.',
   {
     sok: z.string().optional().describe('Fritext (nummer, namn, kund)'),
-    status: z.string().optional().describe('T.ex. "Pågående", "Tilldelad", "Öppna", "Avslutad" (delsträng, skiftlägesokänsligt)'),
+    status: z.string().optional().describe('T.ex. "Pågående", "Tilldelad", "Öppen", "Att fakturera", "Avslutad" (delsträng, skiftlägesokänsligt)'),
     typ: z.enum(['projekt', 'serviceorder']).optional(),
-    projektledare: z.string().optional().describe('Delsträng av projektledarens namn'),
+    projektledare: z.string().optional().describe('Delsträng av projektledarens eller arbetsledarens namn'),
+    mina: z.boolean().optional().describe('Bara ordrar där jag är projektledare, arbetsledare eller tilldelad (arbetsytans "Mina")'),
     max: z.number().int().min(1).max(500).optional(),
   },
-  async ({ sok = '', status, typ, projektledare, max = 100 }) => {
-    const r = await post('projects/list', { StartRow: 0, EndRow: 1000, SortModel: [], FilterModel: {}, RowGroupCols: [], ValueCols: [], TabIndex: 4, Keyword: sok, GroupKeys: [] });
-    let rows = r.Rows || [];
+  async ({ sok = '', status, typ, projektledare, mina = false, max = 100 }) => {
+    let rows = await projektLista(sok);
+    if (mina) {
+      const mine = new Set(((await get('workspace/my-projects')) || []).map((x) => x.ProjectId));
+      rows = rows.filter((x) => mine.has(x.ProjectId));
+    }
     if (status) rows = rows.filter((x) => (x.StatusName || '').toLowerCase().includes(status.toLowerCase()));
     if (typ) rows = rows.filter((x) => x.ProjectType === (typ === 'projekt' ? 1 : 2));
-    if (projektledare) rows = rows.filter((x) => `${x.ProjectManager || ''} ${x.ProjectManager2 || ''}`.toLowerCase().includes(projektledare.toLowerCase()));
+    if (projektledare) rows = rows.filter((x) => `${x.ProjectManager || ''} ${x.ProjectManager2 || ''} ${x.TeamLeader || ''}`.toLowerCase().includes(projektledare.toLowerCase()));
     const total = rows.length;
-    rows = rows.slice(0, max).map((x) => ({
-      ...pick(x, ['ProjectId', 'ProjectNumber', 'ProjectName', 'StatusName', 'CustomerName', 'ProjectManager', 'PriceType', 'TimeRecordsTotal', 'MaterialsTotal', 'Price', 'DeviationCount']),
-      Typ: typNamn(x.ProjectType), StartDate: d10(x.StartDate), EndDate: d10(x.EndDate),
-    }));
-    return out({ antalTraffar: total, visas: rows.length, projekt: rows });
+    return out({ antalTraffar: total, visas: Math.min(max, total), projekt: rows.slice(0, max).map(listRad) });
   });
 
 tool('projekt_oversikt', 'Översikt för ett projekt/serviceorder: beskrivning, datum, budget vs utfall i timmar, ekonomi (normal/ÄTA/avvikelse), åtgärder och försenade att-göra, moment och personal.',
@@ -116,7 +170,7 @@ tool('projekt_oversikt', 'Översikt för ett projekt/serviceorder: beskrivning, 
       get(`projects/project-overview/tasks-users/${projektId}`),
     ]);
     const v = (p) => (p.status === 'fulfilled' ? p.value : { fel: p.reason?.message });
-    return out({ huvud: v(head), ekonomi: v(econ), timmar: v(hours), atgarder: v(action), momentOchPersonal: v(tasks) });
+    return out({ huvud: kompakt(v(head)), ekonomi: kompakt(v(econ)), timmar: v(hours), atgarder: v(action), momentOchPersonal: personalPaOrder(v(tasks)) });
   });
 
 tool('projekt_kommentarer', 'Läser kommentarer/anteckningar på en serviceorder eller ett projekt (nyast först).',
@@ -159,22 +213,41 @@ tool('kundfakturor', 'Söker och listar kundfakturor (alla flikar). Filtrera på
     return out({ totaltIPortalen: total, visas: list.length, fakturor: list });
   });
 
-tool('kundfaktura', 'Full detalj för en kundfaktura: kund, referenser, belopp, moms, ROT, samt fakturerade tidrader, materialrader och betalplansrader per projekt. Ange fakturanummer (som kunden ser) eller CustomerInvoiceId.',
-  { fakturanummer: z.union([z.string(), z.number()]).optional(), fakturaId: ID.optional() },
-  async ({ fakturanummer, fakturaId }) => {
+tool('kundfaktura', 'Full detalj för en kundfaktura: kund, referenser, belopp, moms, ROT, samt fakturerade tidrader, materialrader och betalplansrader per projekt. Ange fakturanummer (som kunden ser) eller CustomerInvoiceId. Fakturor som skapats i Fortnox (inte i Projektportalen) finns bara på ordern – ange då även projektId, så hämtas fakturaraden med PDF-länk från orderns ekonomiflik.',
+  { fakturanummer: z.union([z.string(), z.number()]).optional(), fakturaId: ID.optional(), projektId: ID.optional().describe('Ordern fakturan hör till (krävs för Fortnox-fakturor)') },
+  async ({ fakturanummer, fakturaId, projektId }) => {
     let id = fakturaId;
     if (!id) {
       if (fakturanummer === undefined) throw new Error('Ange fakturanummer eller fakturaId');
       const { rows } = await invoicePage(String(fakturanummer), 50);
       const hit = rows.find((x) => String(x.InvoiceNumber) === String(fakturanummer)) || (rows.length === 1 ? rows[0] : null);
-      if (!hit) return out({ hittades: false, fakturanummer, kandidater: rows.slice(0, 10).map((x) => pick(x, INV_KEYS)) });
+      if (!hit && projektId) {
+        // Fakturerade tid- och materialrader pekar på kundfakturan (CustomerInvoiceId) även när den inte syns i fakturalistan.
+        const rader = await Promise.allSettled([finRows(projektId, 'material'), finRows(projektId, 'time')]);
+        const cid = rader.flatMap((p) => (p.status === 'fulfilled' ? p.value.Rows || [] : []))
+          .find((x) => String(x.InvoiceNumber) === String(fakturanummer) && Number(x.CustomerInvoiceId) > 0)?.CustomerInvoiceId;
+        if (cid) { try { return await fakturaDetalj(cid); } catch { /* faller tillbaka på ekonomifliken */ } }
+        const r = await finRows(projektId, 'invoices', 500);
+        const rad = (r.Rows || []).find((x) => String(x.InvoiceNumber) === String(fakturanummer));
+        if (rad) {
+          for (const k of Object.keys(rad)) if (/Date$/.test(k)) rad[k] = d10(rad[k]);
+          return out({ kalla: 'orderns ekonomiflik (faktura skapad utanför Projektportalen, t.ex. i Fortnox)', faktura: rad,
+            obs: 'InvoiceFileUrl är en tidsbegränsad länk till PDF:en (giltig några minuter).' });
+        }
+      }
+      if (!hit) return out({ hittades: false, fakturanummer,
+        tips: projektId ? 'Fakturan finns varken i fakturalistan eller på ordern.' : 'Fakturor skapade i Fortnox syns bara på ordern – ange projektId.',
+        kandidater: rows.slice(0, 10).map((x) => pick(x, INV_KEYS)) });
       id = hit.CustomerInvoiceId;
     }
-    const d = await get(`customerInvoices/${id}`);
-    for (const k of ['InvoiceDate', 'DueDate', 'SendDate']) if (d[k]) d[k] = d10(d[k]);
-    delete d.InvoiceDisplaySettings;
-    return out(d);
+    return fakturaDetalj(id);
   });
+async function fakturaDetalj(id) {
+  const d = await get(`customerInvoices/${id}`);
+  for (const k of ['InvoiceDate', 'DueDate', 'SendDate']) if (d[k]) d[k] = d10(d[k]);
+  delete d.InvoiceDisplaySettings;
+  return out(d);
+}
 
 tool('att_fakturera', 'Projekt/serviceordrar som är redo att fakturera (arbetsytans "Att fakturera"): ofakturerade rader, förfallna betalplaner och om utkast finns.',
   { omfang: z.enum(['mine', 'all']).optional().describe('mine = mina projekt, all = hela företaget (enligt behörighet)') },
@@ -297,17 +370,142 @@ tool('arbetsplats', 'Arbetsplatsen för en serviceorder/projekt: fastighetsbetec
   { projektId: ID },
   async ({ projektId }) => out(utanFildata(await get(`service-orders/property/${projektId}`))));
 
-tool('order_allt', 'Allt om en order/projekt i ett anrop: översikt, ekonomi, kommentarer, tidrader, material, kund- och leverantörsfakturor, ÄTA, egenkontroller, protokoll, dokument, dagboksdatum och arbetsplats. Delar som inte går att läsa (t.ex. saknad behörighet) visas som { fel }.',
+// ---------- fakturaunderlag per order ----------
+// Räknar fram vad som är ofakturerat utifrån orderns ekonomiflikar (samma rader som i Projektportalen).
+// En faktureringsbar rad = InvoiceAble/Billable inte false. Leverantörsfaktura "ej vidarefakturerad" =
+// inte på någon kundfaktura och inte makulerad.
+async function fakturaunderlag(projektId) {
+  const [t, m, k, l] = await Promise.allSettled(['time', 'material', 'invoices', 'supplier-invoices'].map((x) => finRows(projektId, x)));
+  if ([t, m, k, l].every((p) => p.status === 'rejected')) {
+    const e = t.reason; const fel = /403/.test(String(e?.message)) ? 'Saknar ekonomibehörighet på ordern' : String(e?.message || e);
+    return { fel };
+  }
+  const rows = (p) => (p.status === 'fulfilled' ? p.value.Rows || [] : null);
+  const tid = rows(t), mat = rows(m), kf = rows(k), lf = rows(l);
+  const fakturerbar = (x) => x.InvoiceAble !== false && x.Billable !== false;
+  const oftid = (tid || []).filter((x) => !x.Invoiced && fakturerbar(x));
+  const ofmat = (mat || []).filter((x) => !x.Invoiced && x.InvoiceAble !== false);
+  const kund = (kf || []).filter((x) => !x.IsCredit);
+  // Leverantörsfakturor blir materialrader (SupplierInvoiceNumber) och räknas där. Här flaggas bara de som
+  // inte är vidarefakturerade OCH saknar materialrad – de riskerar att aldrig faktureras.
+  const levEj = (lf || []).filter((x) => !x.IsOnCustomerInvoice && String(x.Cancelled) !== 'true' && x.InvoiceAble !== false);
+  const medRad = new Set((mat || []).map((x) => String(x.SupplierInvoiceNumber || '')).filter(Boolean));
+  const levUtanRad = levEj.filter((x) => !medRad.has(String(x.InvoiceNumber)));
+  const datum = (rs) => (rs || []).map((x) => d10(x.ReportDate)).filter(Boolean).sort();
+  return {
+    tid: tid && { timmarTotalt: sum(tid, 'Quantity'), ofaktureradeTimmar: sum(oftid, (x) => x.InvoiceQuantity ?? x.Quantity), ofaktureratKr: sum(oftid, 'SaleTotal'),
+      ejGodkandaRader: tid.filter((x) => x.Approved === false).length, forstaTid: datum(tid)[0], senasteTid: datum(tid).at(-1) },
+    material: mat && { rader: mat.length, ofaktureradeRader: ofmat.length, ofaktureratKr: sum(ofmat, 'SaleTotal') },
+    kundfakturor: kf && { antal: kund.length, faktureratKr: sum(kund, 'Amount'), krediterat: kf.length - kund.length || undefined,
+      senaste: kund.map((x) => ({ nr: x.InvoiceNumber, datum: d10(x.InvoiceDate), kr: x.Amount })).sort((a, b) => (a.datum < b.datum ? 1 : -1))[0] },
+    leverantorsfakturor: lf && { antal: lf.length, ejVidarefakturerade: levEj.length, utanMaterialrad: levUtanRad.length,
+      utanMaterialradLista: levUtanRad.length ? levUtanRad.slice(0, 10).map((x) => ({ leverantor: x.Name, nr: x.InvoiceNumber, datum: d10(x.InvoiceDate), kr: x.AmountWithMarkup ?? x.Amount })) : undefined },
+    // Samma beräkning som Projektportalens "Att fakturera": ofakturerad tid + ofakturerat material (inkl. leverantörsfakturor).
+    ofaktureratTotaltKr: r2(sum(oftid, 'SaleTotal') + sum(ofmat, 'SaleTotal')),
+    ejLasbart: [[t, 'tid'], [m, 'material'], [k, 'kundfakturor'], [l, 'leverantörsfakturor']].filter(([p]) => p.status === 'rejected').map(([p, n]) => `${n}: ${p.reason?.message}`),
+  };
+}
+
+// Signaler som hjälper användaren avgöra del-/slutfaktura. Claude ska resonera utifrån dem, inte fakturera.
+function signaler(o, idag) {
+  const s = []; const u = o.underlag || {};
+  const ofakt = u.ofaktureratTotaltKr || 0;
+  const senast = u.tid?.senasteTid;
+  const dagar = senast ? dagarMellan(senast, idag) : null;
+  if (o.statusKod === 'INVOICE') s.push('Status "Att fakturera" – redo för slutfaktura');
+  if (u.fel) s.push(u.fel);
+  if (ofakt > 0 && dagar !== null && dagar >= 14) s.push(`Ofakturerat ${ofakt} kr och ingen ny tid på ${dagar} dagar – klar? Slutfaktura`);
+  else if (ofakt > 0) s.push(`Pågår med ofakturerat ${ofakt} kr – delfaktura?`);
+  if (o.slutdatum && o.slutdatum < idag && !['INVOICE', 'COMPLETED', 'CLOSED'].includes(o.statusKod)) s.push(`Slutdatum ${o.slutdatum} har passerat`);
+  if (u.tid?.ejGodkandaRader) s.push(`${u.tid.ejGodkandaRader} tidrader ej godkända`);
+  if (u.leverantorsfakturor?.utanMaterialrad) s.push(`${u.leverantorsfakturor.utanMaterialrad} leverantörsfaktura(or) saknar materialrad och är inte vidarefakturerade`);
+  if (o.fakturautkast) s.push('Fakturautkast finns redan');
+  if (!s.length) s.push('Inget ofakturerat');
+  let forslag = 'kontrollera';
+  if (u.fel) forslag = 'ekonomi ej läsbar';
+  else if (o.statusKod === 'INVOICE' || (ofakt > 0 && dagar !== null && dagar >= 14)) forslag = 'slutfaktura?';
+  else if (ofakt > 0) forslag = 'delfaktura?';
+  else if (!u.tid?.ejGodkandaRader && !u.leverantorsfakturor?.utanMaterialrad) forslag = 'inget att fakturera';
+  return { forslag, signaler: s };
+}
+
+tool('manadsgenomgang', 'Mina ordrar att gå igenom för en period (standard: innevarande månad t.o.m. idag). Tar ordrar där jag skrivit tid under perioden (eller alla mina ordrar med omfang="mina_ordrar") och ger per order: min tid i perioden, ofakturerad tid/material/leverantörsfakturor, senaste kundfaktura, status, slutdatum och signaler/förslag (delfaktura?, slutfaktura?, inget att fakturera). Bara läsning – fakturering görs i Projektportalen.',
+  {
+    manad: z.string().regex(/^\d{4}-\d{2}$/).optional().describe('ÅÅÅÅ-MM, t.ex. "2026-12". Standard: innevarande månad.'),
+    fran: DATUM.optional(), till: DATUM.optional(),
+    omfang: z.enum(['min_tid', 'mina_ordrar']).optional().describe('min_tid (standard) = ordrar där jag skrivit tid i perioden; mina_ordrar = även mina ordrar utan tid i perioden'),
+  },
+  async ({ manad, fran, till, omfang = 'min_tid' }) => {
+    const idag = isoDate(new Date());
+    if (manad) {
+      const [y, mo] = manad.split('-').map(Number);
+      fran = fran || `${manad}-01`;
+      till = till || isoDate(new Date(y, mo, 0));
+    }
+    fran = fran || `${idag.slice(0, 7)}-01`;
+    till = till || idag;
+    if (fran > till) throw new Error('fran måste vara före till');
+    const me = await bridge.whoami();
+    const [tm, lista, mina, attFakt] = await Promise.allSettled([
+      get('time-manage', { StartDate: fran, EndDate: till, ShowSevenDays: 'false' }), projektLista(),
+      get('workspace/my-projects'), get('workspace/to-invoice/projects', { scope: 'mine' }),
+    ]);
+    if (tm.status === 'rejected') throw tm.reason;
+    const jag = (tm.value.AllUsersReportTime || []).find((u) => Number(u.UserId) === Number(me.userId));
+    const minaRader = (jag?.UserActualTimeList || []).filter((x) => Number(x.UserId) === Number(me.userId));
+    const perOrder = new Map();
+    for (const t of minaRader) {
+      const o = perOrder.get(t.ProjectId) || { timmar: 0, dagar: new Set(), kommentarer: [] };
+      o.timmar += Number(t.Quantity) || 0; o.dagar.add(d10(t.ReportDate || t.Timestamp));
+      if (t.Comment && o.kommentarer.length < 5) o.kommentarer.push(`${d10(t.ReportDate || t.Timestamp)}: ${t.Comment.trim().slice(0, 120)}`);
+      perOrder.set(t.ProjectId, o);
+    }
+    const listMap = new Map((lista.status === 'fulfilled' ? lista.value : []).map((x) => [x.ProjectId, x]));
+    const minaIds = mina.status === 'fulfilled' ? (mina.value || []).map((x) => x.ProjectId) : [];
+    const attMap = new Map((attFakt.status === 'fulfilled' && Array.isArray(attFakt.value) ? attFakt.value : []).map((x) => [x.ProjectId, x]));
+    const ids = [...new Set([...perOrder.keys(), ...(omfang === 'mina_ordrar' ? minaIds : [])])].filter((x) => Number(x) > 0);
+    if (ids.length > 60) throw new Error(`${ids.length} ordrar – för många för en genomgång. Korta perioden.`);
+    const underlag = await pool(ids, 4, fakturaunderlag);
+    const ordrar = ids.map((id, i) => {
+      const l = listMap.get(id) || {}; const p = perOrder.get(id); const a = attMap.get(id);
+      const o = {
+        projektId: id, nr: l.ProjectNumber, namn: l.ProjectName || minaRader.find((x) => x.ProjectId === id)?.ProjectName,
+        kund: l.CustomerName || minaRader.find((x) => x.ProjectId === id)?.CustomerName, status: l.StatusName, statusKod: l.ProjectStatusCode,
+        typ: l.PriceTypeName, projektledare: l.ProjectManager, arbetsledare: l.TeamLeader,
+        slutdatum: d10(l.EndDate), senastFakturerad: d10(l.SendInvoiceDate), fakturautkast: l.HasDraftInvoice || a?.HasDraftInvoice || undefined,
+        minTidIPerioden: p ? { timmar: r2(p.timmar), dagar: p.dagar.size, kommentarer: p.kommentarer } : undefined,
+        attFaktureraEnligtPortalen: a ? a.Total : undefined,
+        underlag: underlag[i].ok ? underlag[i].v : { fel: String(underlag[i].e?.message || underlag[i].e) },
+      };
+      return { ...o, ...signaler(o, idag) };
+    });
+    const ordning = { 'slutfaktura?': 0, 'delfaktura?': 1, kontrollera: 2, 'ekonomi ej läsbar': 3, 'inget att fakturera': 4 };
+    ordrar.sort((a, b) => ordning[a.forslag] - ordning[b.forslag] || (b.underlag?.ofaktureratTotaltKr || 0) - (a.underlag?.ofaktureratTotaltKr || 0));
+    return out({
+      period: `${fran} – ${till}`, idag,
+      minTidTotalt: r2(minaRader.reduce((s, x) => s + (Number(x.Quantity) || 0), 0)),
+      antalOrdrar: ordrar.length,
+      ofaktureratTotaltKr: r2(ordrar.reduce((s, x) => s + (x.underlag?.ofaktureratTotaltKr || 0), 0)),
+      perForslag: Object.fromEntries(Object.keys(ordning).map((k) => [k, ordrar.filter((x) => x.forslag === k).length]).filter(([, n]) => n)),
+      ordrar,
+      obs: 'Förslagen är signaler, inte beslut. Ofakturerat räknas på faktureringsbara rader som inte är fakturerade; fastpris/betalplaner syns i order_allt.',
+    });
+  });
+
+tool('order_allt', 'Allt om en order/projekt i ett anrop: översikt, fakturaunderlag (ofakturerat), ekonomi, kommentarer, tidrader, material, kund- och leverantörsfakturor, ÄTA, egenkontroller, protokoll, dokument, dagboksdatum och arbetsplats. Delar som inte går att läsa (t.ex. saknad behörighet) visas som { fel }.',
   { projektId: ID, maxRader: z.number().int().min(1).max(500).optional().describe('Max rader per lista (standard 100)') },
   async ({ projektId, maxRader = 100 }) => {
-    const fin = (t) => post(`projects/${projektId}/financials/${t}`, grid(maxRader, { TaskTypeId: null }))
-      .then((r) => ({ antal: r.TotalCount ?? r.LastRow ?? (r.Rows || []).length, summor: r.Totals, rader: (r.Rows || []).slice(0, maxRader) }));
+    const slim = (x) => { const o = { ...x }; for (const k of ['ProjectId', 'ProjectName', 'ProjectNumber', 'IntegrationInformationId', 'ThirdPartyId', 'ShareSourceProjectId', 'VoucherId', 'EmployeeNumber']) delete o[k];
+      for (const k of Object.keys(o)) if (/Date$/.test(k)) o[k] = d10(o[k]); return kompakt(o); };
+    const fin = (t) => finRows(projektId, t, maxRader)
+      .then((r) => ({ antal: r.TotalCount ?? r.LastRow ?? (r.Rows || []).length, summor: r.Totals, rader: (r.Rows || []).slice(0, maxRader).map(slim) }));
     const delar = {
-      huvud: get(`projects-header/${projektId}`),
-      ekonomi: get(`projects/${projektId}/project-economy`),
+      huvud: get(`projects-header/${projektId}`).then(kompakt),
+      fakturaunderlag: fakturaunderlag(projektId),
+      ekonomi: get(`projects/${projektId}/project-economy`).then(kompakt),
       timmar: get(`projects/${projektId}/budget-worked-hours`),
-      momentOchPersonal: get(`projects/project-overview/tasks-users/${projektId}`),
-      kommentarer: get(`service-orders/${projektId}/comments/pagination/${Math.min(maxRader, 50)}/1`).then((r) => r.Rows || r.Items || r),
+      momentOchPersonal: get(`projects/project-overview/tasks-users/${projektId}`).then(personalPaOrder),
+      kommentarer: get(`service-orders/${projektId}/comments/pagination/${Math.min(maxRader, 50)}/1`).then((r) => (r.Rows || r.Items || r)),
       tid: fin('time'), material: fin('material'), kundfakturor: fin('invoices'), leverantorsfakturor: fin('supplier-invoices'),
       ata: get(`project-tasks/exworks/project/${projektId}`),
       egenkontroller: Promise.all([get(`projects/${projektId}/checklist/summery`), get(`projects/${projektId}/checklists/first-level`)])

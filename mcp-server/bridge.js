@@ -96,6 +96,22 @@ export class Bridge {
     };
   }
 
+  /** Inloggad användare (userId, clientId, roleCode) från tilläggets Projektportalen-flik. */
+  async whoami() {
+    if (this.listenError) throw new Error(this.listenError);
+    if (!this.client) throw new Error('Chrome-tillägget är inte anslutet. Kontrollera att Chrome är öppet, att tillägget PP Planering är aktivt och att MCP-bryggan är påslagen med rätt token (tilläggets MCP-sida).');
+    if (this.me && this.meClient === this.client) return this.me;
+    const id = ++this.seq;
+    const me = await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => { this.pending.delete(id); reject(new Error('Tillägget svarade inte på vem som är inloggad – uppdatera PP Planering till 0.5.0 eller senare.')); }, 30000);
+      this.pending.set(id, { timer, resolve: (msg) => (msg.ok ? resolve(msg.data) : reject(new Error(msg.error || 'okänt fel'))) });
+      this.client.send(JSON.stringify({ type: 'whoami', id }));
+    });
+    if (!(Number(me?.userId) > 0)) throw new Error('Kunde inte avgöra inloggad användare');
+    this.me = me; this.meClient = this.client;
+    return me;
+  }
+
   /** Lager 1: allowlist i servern innan något skickas. */
   async request(method, apiPath, { query, body } = {}) {
     const m = method.toUpperCase();

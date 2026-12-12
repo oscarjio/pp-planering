@@ -34,7 +34,11 @@ Chrome-tillägg för **Projektportalen** (`new-app.projektportalen.se`) med tre 
 
 Steg 2–4 behövs bara om du vill använda Claude. Uppdatera tillägget: packa upp nya zippen över samma mapp och klicka ↻ i `chrome://extensions`.
 
-> **Testversion:** byggen som inte är släppta än finns som Actions-artefakt (`PP-Planering`) på pull requesten "v0.4.0 – klart för test".
+## Nytt i 0.5.0
+
+- **Månadsgenomgång för Claude:** fråga *"Vilka ordrar har jag liggandes denna månad som jag behöver gå igenom?"*. Claude (`manadsgenomgang`) listar ordrarna du skrivit tid på, med ofakturerad tid och material, senaste faktura, ej godkända tidrader och förslag: delfaktura, slutfaktura eller inget att fakturera. Beloppen stämmer med Projektportalens *Att fakturera*.
+- **Granskning av alla Claude-verktyg mot riktiga ordrar:** `order_allt` skickar inte längre hela företagets personal- och leverantörslista, `lista_projekt` visar inte längre felaktiga nollbelopp (och har `mina`), sök ger rena id:n och fakturor som inte syns i fakturalistan går att slå upp via ordern.
+- Fortfarande **bara läsning** för Claude. Uppdatera både tillägget och MCP-filen (Claude Desktop) till 0.5.0.
 
 ## Nytt i 0.4.0
 

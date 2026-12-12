@@ -41,6 +41,11 @@ claude mcp add projektportalen -e PP_MCP_TOKEN=<token från MCP-sidan> -- node C
 Utan `PP_MCP_TOKEN` skapar servern en egen token i `%USERPROFILE%\.pp-mcp\token` som du då klistrar in på MCP-sidan i stället.
 Porten är 47821 (`PP_MCP_PORT` / Port-inställningen i Claude Desktop – samma värde som på MCP-sidan). Kör bara en instans åt gången.
 
+Ofakturerat räknas som Projektportalens *Att fakturera*: faktureringsbar tid och material (leverantörsfakturor blir materialrader) som inte är fakturerade.
+Verktygen kräver att tillägget och MCP-filen har samma version (0.5.0 eller senare för `manadsgenomgang`).
+
+Tester: `cd mcp-server && npm ci && cd .. && node --test test/mcp_server.test.mjs` (låtsat tillägg med påhittad data).
+
 Bygga själv: `scripts/build-mcpb.sh` → `dist/PP-MCP-x.y.z.mcpb`, `dist/PP-MCP-server-x.y.z.zip` och en kopia i `extension/pp-mcp.mcpb`.
 
 ## Verktyg
@@ -49,12 +54,13 @@ Bygga själv: `scripts/build-mcpb.sh` → `dist/PP-MCP-x.y.z.mcpb`, `dist/PP-MCP
 |---|---|
 | `status` | Är tillägget anslutet och användaren inloggad? |
 | `sok` | Global sökning (som Ctrl+K): projekt, kommentarer, ÄTA, avvikelser, fakturor |
-| `lista_projekt` | Projekt och serviceordrar med status, kund, PL, datum, upparbetat |
+| `manadsgenomgang` | **Mina ordrar att gå igenom** (standard: denna månad): ordrar där jag skrivit tid, ofakturerat per order och förslag *delfaktura? / slutfaktura? / inget att fakturera* |
+| `lista_projekt` | Projekt och serviceordrar med status, kund, PL/arbetsledare, datum, senast fakturerad; `mina: true` för egna |
 | `projekt_oversikt` | Beskrivning, budget vs utfall, ekonomi, åtgärder, moment och personal |
 | `projekt_kommentarer` | Kommentarer på ordern |
 | `projekt_ekonomi` | Tid-, material-, leverantörsfaktura- och kundfakturarader för ett projekt |
 | `kundfakturor` | Sök kundfakturor, filtrera obetald/förfallen/kredit |
-| `kundfaktura` | Full faktura (via fakturanummer) med fakturerade tid- och materialrader |
+| `kundfaktura` | Full faktura (via fakturanummer) med fakturerade tid- och materialrader; ange `projektId` för fakturor som inte syns i fakturalistan |
 | `att_fakturera` | Projekt redo att fakturera |
 | `tidrapportering` | Vem har och vem har inte rapporterat tid (standard: förra veckan) |
 | `risk_oversikt` | Budget vs utfall och riskpoäng för alla projekt |
@@ -64,11 +70,13 @@ Bygga själv: `scripts/build-mcpb.sh` → `dist/PP-MCP-x.y.z.mcpb`, `dist/PP-MCP
 | `dagbok` | Datum med dagboksposter, eller en dags poster |
 | `dokument` | Dokument och bilder per kategori (bara namn och datum, inget filinnehåll) |
 | `arbetsplats` | Fastighet, adress, kontaktperson och anteckningar – **utan portkod, larmkod och nyckeluppgifter** |
-| `order_allt` | Allt om en order i ett anrop: översikt, ekonomi, kommentarer, tid, material, fakturor, ÄTA, egenkontroller, protokoll, dokument, dagbok, arbetsplats |
+| `order_allt` | Allt om en order i ett anrop: översikt, fakturaunderlag (ofakturerat), ekonomi, kommentarer, tid, material, fakturor, ÄTA, egenkontroller, protokoll, dokument, dagbok, arbetsplats |
 | `las_api` | Avancerat: valfri endpoint som finns i allowlisten |
 
 ## Exempelfrågor
 
+- "Vilka ordrar har jag liggandes denna månad som jag behöver gå igenom?"
+- "Vilka av mina ordrar ska slutfaktureras och vilka ska delfaktureras?"
 - "Kunden ringer om faktura 10234 – vad är den för något?"
 - "Vilka ordrar är klara att fakturera? Sammanfatta."
 - "Vilka har inte skrivit tid förra veckan?"

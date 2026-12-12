@@ -3,8 +3,8 @@
   "manifest_version": "0.3",
   "name": "pp-mcp",
   "display_name": "Projektportalen (PP Planering)",
-  "version": "0.4.0",
-  "description": "Läs projekt, order, fakturor, material, tid, kommentarer, egenkontroller, dokument, dagbok och arbetsplats i Projektportalen via din inloggning i Chrome. Endast läsning.",
+  "version": "0.5.0",
+  "description": "Läs projekt, order, fakturor, material, tid, kommentarer, egenkontroller, dokument, dagbok och arbetsplats i Projektportalen via din inloggning i Chrome. Månadsgenomgång av egna ordrar med fakturaunderlag. Endast läsning.",
   "long_description": "Kräver Chrome-tillägget PP Planering med MCP-bryggan påslagen och en inloggad Projektportalen-flik. Alla anrop går via tillägget och din session; servern har ingen egen inloggning och kan inte skriva något. Personnummer, bankuppgifter, portkoder och nyckeluppgifter filtreras bort innan data når Claude.",
   "author": {
     "name": "oscarjio",
@@ -42,7 +42,7 @@
     },
     {
       "name": "lista_projekt",
-      "description": "Listar projekt och serviceordrar med status, kund, projektledare, datum och upparbetat (tid/material i kr). Filtrering sker på fritext, status, typ och projektledare."
+      "description": "Listar projekt och serviceordrar med status, kund, projektledare, arbetsledare, start/slutdatum och senaste fakturadatum. Filtrera på fritext, status, typ, projektledare eller bara mina ordrar. Belopp och ofakturerat finns i `att_fakturera`, `manadsgenomgang` och `order_allt`."
     },
     {
       "name": "projekt_oversikt",
@@ -62,7 +62,7 @@
     },
     {
       "name": "kundfaktura",
-      "description": "Full detalj för en kundfaktura: kund, referenser, belopp, moms, ROT, samt fakturerade tidrader, materialrader och betalplansrader per projekt. Ange fakturanummer (som kunden ser) eller CustomerInvoiceId."
+      "description": "Full detalj för en kundfaktura: kund, referenser, belopp, moms, ROT, samt fakturerade tidrader, materialrader och betalplansrader per projekt. Ange fakturanummer (som kunden ser) eller CustomerInvoiceId. Fakturor som skapats i Fortnox (inte i Projektportalen) finns bara på ordern – ange då även projektId, så hämtas fakturaraden med PDF-länk från orderns ekonomiflik."
     },
     {
       "name": "att_fakturera",
@@ -101,8 +101,12 @@
       "description": "Arbetsplatsen för en serviceorder/projekt: fastighetsbeteckning, adress, lägenhet, kund, kontaktperson, anteckningar och koordinater. Portkod, larmkod och nyckeluppgifter visas aldrig."
     },
     {
+      "name": "manadsgenomgang",
+      "description": "Mina ordrar att gå igenom för en period (standard: innevarande månad t.o.m. idag). Tar ordrar där jag skrivit tid under perioden (eller alla mina ordrar med omfang=\"mina_ordrar\") och ger per order: min tid i perioden, ofakturerad tid/material/leverantörsfakturor, senaste kundfaktura, status, slutdatum och signaler/förslag (delfaktura?, slutfaktura?, inget att fakturera). Bara läsning – fakturering görs i Projektportalen."
+    },
+    {
       "name": "order_allt",
-      "description": "Allt om en order/projekt i ett anrop: översikt, ekonomi, kommentarer, tidrader, material, kund- och leverantörsfakturor, ÄTA, egenkontroller, protokoll, dokument, dagboksdatum och arbetsplats. Delar som inte går att läsa (t.ex. saknad behörighet) visas som { fel }."
+      "description": "Allt om en order/projekt i ett anrop: översikt, fakturaunderlag (ofakturerat), ekonomi, kommentarer, tidrader, material, kund- och leverantörsfakturor, ÄTA, egenkontroller, protokoll, dokument, dagboksdatum och arbetsplats. Delar som inte går att läsa (t.ex. saknad behörighet) visas som { fel }."
     },
     {
       "name": "las_api",
