@@ -27,6 +27,7 @@ jobs:
           node --test test/calc.test.js
           (cd mcp-server && npm ci --no-audit --no-fund)
           node --test test/mcp_server.test.mjs
+          node test/orderportal_manad.test.cjs
 
       - name: Syntaxkontroll
         run: |

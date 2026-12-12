@@ -669,6 +669,7 @@
     if (orderFilter === 'nya') return order.ny;
     if (orderFilter === 'prio') return order.prio;
     if (orderFilter === 'oppna') return order.status !== 'Klar';
+    if (orderFilter === 'manad') return true;
     return true;
   }
 
@@ -703,15 +704,57 @@
     });
   }
 
+  // "Denna månad": hämtas separat (mina ordrar med tid/skapade i månaden + belopp att fakturera)
+  let monthOrders = null;
+  let monthOrdersAt = 0;
+  let monthLoading = false;
+  async function loadMonthOrders(force = false) {
+    if (monthLoading || (!force && monthOrders && Date.now() - monthOrdersAt < 60000)) return;
+    monthLoading = true;
+    try {
+      const resp = await window.api?.serviceOrders?.thisMonth?.();
+      if (!resp || resp.ok === false) throw new Error(resp?.error || 'API-anrop misslyckades');
+      monthOrders = (resp.data || []).map((raw) => {
+        const o = mapServiceOrder(raw);
+        const m = raw._manad || {};
+        o.manad = m;
+        o.belopp = m.attFakturera || 0;   // kolumnen Belopp visar vad som är kvar att fakturera
+        const delar = [];
+        if (m.minaTimmar) delar.push(`${fmtAntal(m.minaTimmar)} h din tid`);
+        if (m.skapadIMånaden) delar.push('skapad denna månad');
+        if (m.fakturautkast) delar.push('fakturautkast finns');
+        if (!m.attFakturera) delar.push('inget ofakturerat');
+        o.manadInfo = delar.join(' · ');
+        return o;
+      });
+      monthOrdersAt = Date.now();
+    } catch (e) {
+      showToast(`Kunde inte hämta månadens ordrar: ${e.message}`, 'warn');
+      monthOrders = monthOrders || [];
+    } finally {
+      monthLoading = false;
+      if (orderFilter === 'manad') renderOrders();
+    }
+  }
+
   function renderOrders() {
     // Uppdatera tab-badges
     $('#cntAlla').textContent = orders.length;
     $('#cntNya').textContent = orders.filter(o => o.ny).length;
     $('#cntPrio').textContent = orders.filter(o => o.prio).length;
+    if (monthOrders) $('#cntManad').textContent = monthOrders.length;
 
     const tbody = $('#orderTbody');
     tbody.innerHTML = '';
-    const rows = sortOrders(orders.filter(matchesFilter));
+    const isMonth = orderFilter === 'manad';
+    if (isMonth && !monthOrders) {
+      tbody.innerHTML = '<tr><td colspan="10" style="padding:14px;opacity:.7;">Hämtar ordrar med tid denna månad…</td></tr>';
+      $('#postCount').textContent = '';
+      loadMonthOrders();
+      return;
+    }
+    const rows = isMonth ? (orderSort.col ? sortOrders(monthOrders.filter(matchesFilter)) : monthOrders.filter(matchesFilter))
+                         : sortOrders(orders.filter(matchesFilter));
     updateSortIndicators();
     for (const o of rows) {
       const tr = document.createElement('tr');
@@ -727,7 +770,7 @@
         <td>${o.flag ? `<span class="${flagClass}"></span>` : ''}</td>
         <td>${o.nummer}</td>
         <td>${o.kund}</td>
-        <td>${o.beskrivning}</td>
+        <td>${escH(o.beskrivning)}${o.manadInfo ? ` <span style="opacity:.65;font-size:11px;">· ${escH(o.manadInfo)}</span>` : ''}</td>
         <td>${o.referens}</td>
         <td>${o.projekt}</td>
         <td>${o.startdatum}</td>
@@ -735,14 +778,16 @@
         <td><span class="status-pill ${statusClass}">${o.status}</span></td>
       `;
       tr.addEventListener('click', () => { selectedOrderId = o.nummer; renderOrders(); });
-      tr.addEventListener('dblclick', () => openOrderDetail(o.nummer));
+      tr.addEventListener('dblclick', () => openOrderDetail(o.nummer, o._raw?.ProjectId));
       tr.addEventListener('contextmenu', (e) => {
         e.preventDefault();
         showOrderRowContextMenu(e.clientX, e.clientY, o);
       });
       tbody.appendChild(tr);
     }
-    $('#postCount').textContent = `${rows.length} poster`;
+    $('#postCount').textContent = isMonth
+      ? `${rows.length} poster · att fakturera ${fmtMoney(rows.reduce((sum, r) => sum + (r.belopp || 0), 0))}`
+      : `${rows.length} poster`;
     $('#pagerText').textContent = `1 / 1`;
 
     // Aktivera/deaktivera åtgärdsknappar beroende på selection
@@ -756,6 +801,7 @@
       $$('.tabs .tab[data-filter]').forEach(b => b.classList.remove('active'));
       btn.classList.add('active');
       orderFilter = btn.dataset.filter;
+      if (orderFilter === 'manad') loadMonthOrders();
       renderOrders();
     });
   });
@@ -775,6 +821,9 @@
     }
     if (!order) {
       order = orders.find(o => String(o._raw?.ProjectId) === key || String(o._raw?.ProjectNumber) === key);
+    }
+    if (!order && monthOrders) {
+      order = monthOrders.find(o => String(o.nummer) === key || Number(o._raw?.ProjectId) === Number(projectId));
     }
     if (!order) {
       // Orderlistan kanske inte är laddad än — vänta kort och försök igen

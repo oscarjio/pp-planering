@@ -36,6 +36,7 @@ Steg 2–4 behövs bara om du vill använda Claude. Uppdatera tillägget: packa 
 
 ## Nytt i 0.5.1
 
+- **"Denna månad" under Mina order:** ordrar där du har skrivit tid den här månaden eller som skapats den här månaden, med beloppet kvar att fakturera.
 - **Leverantörsfakturor öppnas som PDF** i OrderPortal-vyn. De hämtas nu via Projektportalens Fortnox-integration, så felet "access-token eller client-secret saknas" försvinner.
 - Månadsgenomgången föreslår **slutfaktura** när slutdatumet har passerat och det finns ofakturerat, plus småfixar i texten.
 

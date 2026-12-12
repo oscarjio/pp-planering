@@ -315,6 +315,50 @@
     return client._request('PUT', '/materials/multiple', { body });
   }
 
+  // ---------------------------------------------------------------- denna månad
+  // Mina ordrar som är aktuella för månadens fakturering: där jag skrivit tid i månaden eller som
+  // skapats i månaden (bland mina ordrar). Belopp att fakturera från arbetsytans "Att fakturera".
+  async function ordersThisMonth() {
+    const pad = (n) => String(n).padStart(2, '0');
+    const now = new Date();
+    const manad = `${now.getFullYear()}-${pad(now.getMonth() + 1)}`;
+    const from = `${manad}-01`, to = `${manad}-${pad(now.getDate())}`;
+    const [tm, mine, toInv, list] = await Promise.all([
+      client._request('GET', '/time-manage', { query: { StartDate: from, EndDate: to, ShowSevenDays: false } }),
+      client._request('GET', '/workspace/my-projects').catch(() => []),
+      client._request('GET', '/workspace/to-invoice/projects', { query: { scope: 'mine' } }).catch(() => []),
+      client._request('POST', '/projects/list', { body: { StartRow: 0, EndRow: 2000, SortModel: [], FilterModel: {}, RowGroupCols: [], ValueCols: [], TabIndex: 4, Keyword: '', GroupKeys: [] } }),
+    ]);
+    const me = ((tm && tm.AllUsersReportTime) || []).find((u) => Number(u.UserId) === Number(user.UserId));
+    const tid = new Map();
+    for (const r of (me && me.UserActualTimeList) || []) {
+      if (Number(r.UserId) && Number(r.UserId) !== Number(user.UserId)) continue;
+      const pid = Number(r.ProjectId); if (!pid) continue;
+      const t = tid.get(pid) || { timmar: 0, dagar: new Set(), rad: r };
+      t.timmar += Number(r.Quantity) || 0;
+      t.dagar.add(String(r.ReportDate || r.Timestamp || '').slice(0, 10));
+      tid.set(pid, t);
+    }
+    const mina = new Set((Array.isArray(mine) ? mine : []).map((x) => Number(x.ProjectId)));
+    const att = new Map((Array.isArray(toInv) ? toInv : []).map((x) => [Number(x.ProjectId), x]));
+    const rows = (list && list.Rows) || [];
+    const byId = new Map(rows.map((x) => [Number(x.ProjectId), x]));
+    const skapad = (x) => String(x.CreatedString || x.Created || '').slice(0, 7) === manad;
+    const ids = new Set([...tid.keys(), ...rows.filter((x) => mina.has(Number(x.ProjectId)) && skapad(x)).map((x) => Number(x.ProjectId))]);
+    return [...ids].map((pid) => {
+      const t = tid.get(pid);
+      const raw = byId.get(pid) || {
+        ProjectId: pid, ProjectNumber: String((t && t.rad.ProjectName) || '').split(' - ')[0] || pid,
+        ProjectName: String((t && t.rad.ProjectName) || '').split(' - ').slice(1).join(' - '), CustomerName: (t && t.rad.CustomerName) || '',
+      };
+      const a = att.get(pid);
+      return { ...raw, _manad: {
+        minaTimmar: t ? Math.round(t.timmar * 100) / 100 : 0, dagar: t ? [...t.dagar].filter(Boolean).sort() : [],
+        skapadIMånaden: skapad(raw), attFakturera: a ? Number(a.Total) || 0 : 0, fakturautkast: !!(a && a.HasDraftInvoice),
+      } };
+    }).sort((x, y) => y._manad.attFakturera - x._manad.attFakturera || y._manad.minaTimmar - x._manad.minaTimmar);
+  }
+
   const wrap = (fn) => async (...args) => {
     try { await ready(); return { ok: true, data: await fn(...args) }; }
     catch (e) { return { ok: false, error: e.message }; }
@@ -334,6 +378,7 @@
 
     serviceOrders: {
       list: wrap((args) => client.listServiceOrders(args)),
+      thisMonth: wrap(() => ordersThisMonth()),
       get: wrap((id) => client.getServiceOrder(id)),
       timeEntries: wrap((pid) => client.getOrderTimeEntries(pid)),
       create: disabled,
