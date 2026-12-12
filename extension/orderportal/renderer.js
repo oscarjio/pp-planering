@@ -266,7 +266,9 @@
         const datum = String(r.Timestamp || r.Date || r.Day || r.ReportDate || '').substring(0, 10);
         if (!datum || datum.startsWith('0001-')) continue;
         const qty = Number(r.Quantity || r.Hours || r.Amount || 0);
-        if (qty > 0) state.tillaggByDate[datum] = (state.tillaggByDate[datum] || 0) + 1;
+        // Frånvaro (komp, semester, sjuk …) är timmar som räknas in i dagens 8 h – inte ett tillägg.
+        if (def.kind === 'frånvaro') { if (qty > 0) state.absenceByDate[datum] = (state.absenceByDate[datum] || 0) + qty; }
+        else if (qty > 0) state.tillaggByDate[datum] = (state.tillaggByDate[datum] || 0) + 1;
         state.entries.push({
           id: `${def.key}_${r.Id || r.ClaimsTimeId || r.AbsenceTimeId || r.ActualTimeId || Math.random()}`,
           rawId: r.Id || r.ClaimsTimeId || r.AbsenceTimeId || r.ActualTimeId,
@@ -301,6 +303,7 @@
     window.__liveWeekInfo = {
       dayTotalsByDate: state.dayTotalsByDate,
       workHoursByDate: state.workHoursByDate,
+      absenceByDate: state.absenceByDate,
       tillaggByDate: state.tillaggByDate,
       userName: state.meName,
     };
@@ -335,10 +338,10 @@
     // ska nolla. Enklast: räkna om tillaggByDate från scratch baserat på state.entries.
     const rebuiltTillagg = {};
     for (const e of state.entries) {
-      if (e.kind === 'tillägg' || e.kind === 'ersättning' || e.kind === 'frånvaro') {
+      if (e.kind === 'tillägg' || e.kind === 'ersättning') {
         if (e.datum && e.antal > 0) {
           rebuiltTillagg[e.datum] = (rebuiltTillagg[e.datum] || 0) + 1;
-        } else if (e.datum && (e.kind === 'ersättning' || e.kind === 'frånvaro')) {
+        } else if (e.datum && e.kind === 'ersättning') {
           rebuiltTillagg[e.datum] = (rebuiltTillagg[e.datum] || 0) + 1;
         }
       }
@@ -443,6 +446,7 @@
       const state = {
         dayTotalsByDate: {},
         workHoursByDate: {},
+        absenceByDate: {},
         tillaggByDate: {},
         entries: [],
         meName: '',
@@ -1789,6 +1793,7 @@
     const live = window.__liveWeekInfo;
     const liveTotals = live?.dayTotalsByDate || {};
     const workHours = live?.workHoursByDate || {};
+    const absence = live?.absenceByDate || {};
     const tillaggs = live?.tillaggByDate || {};
 
     // Navigationsheader med pilar + månadsnamn + "Idag"
@@ -1808,11 +1813,14 @@
         const isWeekend = i >= 5;
         // Arbetade timmar (arbetstid + övertid) vs tillägg (beredskap/restid/bilzon osv)
         // Fall tillbaka till gamla summan om vi inte har klassificerad data
-        let hours = workHours.hasOwnProperty(d)
+        const work = workHours.hasOwnProperty(d)
           ? workHours[d]
           : (liveTotals.hasOwnProperty(d)
               ? liveTotals[d]
-              : timeEntries.filter(t => t.datum === d).reduce((s, t) => s + t.antal, 0));
+              : timeEntries.filter(t => t.datum === d && t.kind !== 'frånvaro' && t.kind !== 'bilzon').reduce((s, t) => s + t.antal, 0));
+        // Frånvaro (t.ex. 1 h komp) räknas in så att 7 h arbete + 1 h frånvaro = full dag
+        const away = absence[d] || 0;
+        const hours = work + away;
         const addons = tillaggs[d] || 0;
         const target = isWeekend ? 0 : 8;
         const isComplete = !isWeekend && hours >= target;
@@ -1830,7 +1838,7 @@
           <div class="day">
             <div class="day-num${todayCls}">${dayNum}</div>
             <div class="day-hours">
-              <span class="${hoursChip}" title="Arbetade timmar (arbetstid + övertid)">${fmtAntal(hours)}</span>
+              <span class="${hoursChip}" title="${away ? `${fmtAntal(work)} h arbete + ${fmtAntal(away)} h frånvaro` : 'Arbetade timmar (arbetstid + övertid)'}">${fmtAntal(hours)}</span>
               ${tilläggChip}
             </div>
           </div>

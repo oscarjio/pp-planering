@@ -38,6 +38,7 @@ Steg 2–4 behövs bara om du vill använda Claude. Uppdatera tillägget: packa 
 
 - **Månadsgenomgång för Claude:** fråga *"Vilka ordrar har jag liggandes denna månad som jag behöver gå igenom?"*. Claude (`manadsgenomgang`) listar ordrarna du skrivit tid på, med ofakturerad tid och material, senaste faktura, ej godkända tidrader och förslag: delfaktura, slutfaktura eller inget att fakturera. Beloppen stämmer med Projektportalens *Att fakturera*.
 - **Granskning av alla Claude-verktyg mot riktiga ordrar:** `order_allt` skickar inte längre hela företagets personal- och leverantörslista, `lista_projekt` visar inte längre felaktiga nollbelopp (och har `mina`), sök ger rena id:n och fakturor som inte syns i fakturalistan går att slå upp via ordern.
+- **Frånvaro i kalendern:** komp, semester och sjuk räknas in i dagens timmar, så 7 h arbete + 1 h komp ger en full dag.
 - Fortfarande **bara läsning** för Claude. Uppdatera både tillägget och MCP-filen (Claude Desktop) till 0.5.0.
 
 ## Nytt i 0.4.0

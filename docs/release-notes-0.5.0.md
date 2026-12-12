@@ -21,6 +21,9 @@ Alla verktyg är testade mot riktiga ordrar:
 - `kundfaktura` hittar fakturor som inte syns i fakturalistan om du anger ordern.
 - Profilbildslänkar och tomma fält skickas inte till Claude.
 
+### Frånvaro i kalendern
+I OrderPortal-vyns kalender räknas frånvaro (komp, semester, sjuk …) nu in i dagens timmar. 7 h arbete + 1 h komp ger en full dag (grön). Tidigare räknades frånvaron som ett "tillägg". Håll muspekaren över siffran för att se fördelningen.
+
 ## Filer
 
 | Fil | Vad |
