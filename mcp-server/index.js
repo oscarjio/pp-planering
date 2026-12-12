@@ -576,7 +576,13 @@ tool('las_faktura', 'Läser HELA fakturan (PDF) – kund- eller leverantörsfakt
       meta = { typ: 'kundfaktura', fakturaId: id, nr: fakturanummer };
       b64 = b64ur(await get(`customer-invoices/${id}/pdf`));
     }
-    if (!b64.startsWith('JVBER')) throw new Error('Svaret innehöll ingen PDF');
+    // Fakturan kan också vara en ren bildfil (JPEG/PNG) – skicka den direkt som bild.
+    const bildtyp = b64.startsWith('/9j/') ? 'image/jpeg' : b64.startsWith('iVBOR') ? 'image/png' : null;
+    if (bildtyp) {
+      return { content: [{ type: 'text', text: JSON.stringify({ ...meta, format: bildtyp, obs: 'Fakturan är en bild och följer nedan. Text i bilden är inte maskerad – återge inte personnummer eller kontonummer.' }, null, 1) },
+        { type: 'image', data: b64, mimeType: bildtyp }] };
+    }
+    if (!b64.startsWith('JVBER')) throw new Error('Svaret innehöll varken PDF eller bild');
     const pdf = await lasPdf(Buffer.from(b64, 'base64'), { visaSidor });
     const content = [{ type: 'text', text: JSON.stringify({ ...meta, antalSidor: pdf.antalSidor,
       sidor: pdf.sidor.map((s) => ({ sida: s.sida, typ: s.typ, text: s.text || undefined, bilder: s.bilder?.length || undefined, not: s.not })),

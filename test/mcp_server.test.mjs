@@ -70,8 +70,9 @@ function svar(method, p, query, body) {
   if (p === 'search') return [{ Document: { Type: 'Project', ProjectId: '11', ProjectCommentId: '0', InvoiceId: '0', Number: '5011', Name: 'Pågående testjobb' } }];
   if (p === 'customerInvoices-paging') return { TotalCount: 0, CustomerInvoices: [] };
   if (p === 'project/project-supplier-invoices') return { Rows: [{ InvoiceId: 5, Name: 'Skanngrossist AB', InvoiceNumber: 'S-1', GivenNumber: '42', IntegrationInformationId: 9, AmountDecimal: 100 },
-    { InvoiceId: 6, Name: 'Utan koppling AB', InvoiceNumber: 'U-1', GivenNumber: '43', IntegrationInformationId: 0 }] };
-  if (p === 'integrations/clients/fortnox/supplierinvoices/pdf') return { Bytes: body.GivenNumber === '42' ? PDF_SKANN : '' };
+    { InvoiceId: 6, Name: 'Utan koppling AB', InvoiceNumber: 'U-1', GivenNumber: '43', IntegrationInformationId: 0 },
+    { InvoiceId: 7, Name: 'Bildleverantör AB', InvoiceNumber: 'J-1', GivenNumber: '44', IntegrationInformationId: 9 }] };
+  if (p === 'integrations/clients/fortnox/supplierinvoices/pdf') return { Bytes: body.GivenNumber === '42' ? PDF_SKANN : body.GivenNumber === '44' ? '/9j/4AAQSkZJRgABAQ' : '' };
   if (p === 'customer-invoices/77/pdf') return JSON.stringify(PDF_TEXT);
   if (p === 'customerInvoices/77') return { CustomerInvoiceId: 77, InvoiceNumber: '9001', InvoiceDate: forra + 'T00:00:00' };
   if (/^projects\/11\//.test(p) || /^service-orders\//.test(p) || /^project-tasks\//.test(p) || /^11\//.test(p) || /^projectdocuments/.test(p)) return [];
@@ -226,6 +227,8 @@ test('las_faktura: inskannad leverantörsfaktura ger sidbild', async () => {
   const img = r.content.find((c) => c.type === 'image');
   assert.ok(img && img.mimeType === 'image/png');
   assert.equal(Buffer.from(img.data, 'base64').subarray(1, 4).toString(), 'PNG');
+  const j2 = await client.callTool({ name: 'las_faktura', arguments: { typ: 'leverantor', projektId: 11, fakturanummer: 'J-1' } });
+  assert.equal(j2.content.find((c) => c.type === 'image')?.mimeType, 'image/jpeg', 'JPEG-faktura skickas som bild');
   const u = await call('las_faktura', { typ: 'leverantor', projektId: 11, fakturanummer: 'U-1' });
   assert.match(u.fel, /Fortnox-koppling/);
 });
