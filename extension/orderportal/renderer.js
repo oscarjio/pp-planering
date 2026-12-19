@@ -300,6 +300,15 @@
       seen.add(key);
       return true;
     });
+    // Frånvaro räknas om från de avdubblade raderna – samma rad kan komma i flera
+    // listor (UserAbsenceTimeList/AbsenceTimeList …) och veckor hämtas ibland två gånger.
+    const absenceByDate = {};
+    for (const e of timeEntries) {
+      if (e.kind === 'frånvaro' && e.datum && e.antal > 0) {
+        absenceByDate[e.datum] = (absenceByDate[e.datum] || 0) + e.antal;
+      }
+    }
+    state.absenceByDate = absenceByDate;
     window.__liveWeekInfo = {
       dayTotalsByDate: state.dayTotalsByDate,
       workHoursByDate: state.workHoursByDate,
@@ -1862,13 +1871,15 @@
         const isWeekend = i >= 5;
         // Arbetade timmar (arbetstid + övertid) vs tillägg (beredskap/restid/bilzon osv)
         // Fall tillbaka till gamla summan om vi inte har klassificerad data
+        // Frånvaro (t.ex. 1 h komp) räknas in så att 7 h arbete + 1 h frånvaro = full dag
+        const away = absence[d] || 0;
+        // Dagar utan arbetsrader (t.ex. en hel semesterdag) faller tillbaka på API:ets
+        // dagssumma – den innehåller redan frånvaron, så den dras av för att inte räknas två gånger.
         const work = workHours.hasOwnProperty(d)
           ? workHours[d]
           : (liveTotals.hasOwnProperty(d)
-              ? liveTotals[d]
+              ? Math.max(0, liveTotals[d] - away)
               : timeEntries.filter(t => t.datum === d && t.kind !== 'frånvaro' && t.kind !== 'bilzon').reduce((s, t) => s + t.antal, 0));
-        // Frånvaro (t.ex. 1 h komp) räknas in så att 7 h arbete + 1 h frånvaro = full dag
-        const away = absence[d] || 0;
         const hours = work + away;
         const addons = tillaggs[d] || 0;
         const target = isWeekend ? 0 : 8;

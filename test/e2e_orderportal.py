@@ -29,7 +29,7 @@ CUSTOMERS = [{"CustomerId": 1, "CustomerNumber": "K100", "Name": "Exempel AB", "
              {"CustomerId": 2, "CustomerNumber": "K200", "Name": "Testkommunen", "City": "Teststad", "IsCompany": True}]
 def week():
     return {"AllUsersReportTime": [
-        {"UserId": ME, "UserName": "Test Testsson", "WeekTotal": 8,
+        {"UserId": ME, "UserName": "Test Testsson", "WeekTotal": 16, "UserWeekTimeTotalList": [8, 8, 0, 0, 0, 0, 0],
          "UserActualTimeList": [{"ActualTimeId": 7001, "ProjectId": 201, "ProjectName": "5001 Byte av belysning", "ProjectTaskId": 9001,
                                   "ProjectTaskName": "Elektriker", "TimeTypeId": 5, "Quantity": 8, "InvoiceQuantity": 8, "InvoiceAble": True,
                                   "Comment": "Montering", "ReportDate": d(mon), "Timestamp": d(mon)}],
@@ -76,7 +76,7 @@ def api(route):
         q = parse_qs(urlparse(req.url).query); start = (q.get("StartDate") or [""])[0][:10]; end = (q.get("EndDate") or [""])[0][:10]
         w = week()
         if start and end and not (start <= mon.isoformat() <= end):
-            for u in w["AllUsersReportTime"]: u.update(UserActualTimeList=[], UserAbsenceTimeList=[], UserClaimsTimeList=[], WeekTotal=0)
+            for u in w["AllUsersReportTime"]: u.update(UserActualTimeList=[], UserAbsenceTimeList=[], UserClaimsTimeList=[], WeekTotal=0, UserWeekTimeTotalList=[0] * 7)
         return ok(json.dumps(w))
     if req.method == "GET" and path == "/time-types/client":
         return ok([{"TimeTypeId": 5, "Name": "010 Arbetstid", "IsShowInMobileApp": True, "IsClaimsType": False, "AbsenceTypeId": None},
@@ -161,6 +161,9 @@ with sync_playwright() as pw:
     op.screenshot(path=os.path.join(tempfile.gettempdir(), "op_time.png"), full_page=True)
     chip = op.inner_text(f'#miniCal td[data-date="{mon.isoformat()}"] .day-hours .chip >> nth=0') if op.locator(f'td[data-date="{mon.isoformat()}"]').count() else "?"
     check("kalendern räknar '010 Arbetstid' som arbetade timmar", chip.strip() == "8", chip)
+    tue = (mon + dt.timedelta(days=1)).isoformat()
+    chip2 = op.inner_text(f'#miniCal td[data-date="{tue}"] .day-hours .chip >> nth=0') if op.locator(f'td[data-date="{tue}"]').count() else "?"
+    check("hel semesterdag visar 8 h, inte 16", chip2.strip() == "8", chip2)
     check("Order-kolumnen visar ordernummer (inte ProjectId)", "5001" in ttxt and "\t201\t" not in ttxt, ttxt.replace("\n", " ")[:120])
     op.click("#btnAddTime"); op.wait_for_timeout(400)
     anst = op.input_value('#formTime input[name="anstalld"]')
